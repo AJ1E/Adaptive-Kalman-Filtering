@@ -12,6 +12,7 @@ matrices (Q and R):
 
 from __future__ import annotations
 
+import math
 from typing import Tuple
 
 import torch
@@ -41,6 +42,13 @@ def _get_tril_indices(
     return cached
 
 
+def _validate_floors(eps: float, jitter: float = 0.0) -> None:
+    if not math.isfinite(eps) or eps < 0.0:
+        raise ValueError(f"eps must be finite and non-negative, got {eps}.")
+    if not math.isfinite(jitter) or jitter < 0.0:
+        raise ValueError(f"jitter must be finite and non-negative, got {jitter}.")
+
+
 def vec_to_cholesky_cov(
     vec: torch.Tensor,
     dim: int,
@@ -61,6 +69,7 @@ def vec_to_cholesky_cov(
         Tuple ``(cov, L)`` where ``cov = L @ L^T + jitter * I``, both of shape
         ``(..., dim, dim)``.
     """
+    _validate_floors(eps, jitter)
     expected = tril_size(dim)
     if vec.shape[-1] != expected:
         raise ValueError(f"Expected last dimension {expected} for dim={dim}, got {vec.shape[-1]}.")
@@ -97,6 +106,7 @@ def vec_to_diag_cov(
     Returns:
         Tuple ``(cov, L)`` of shape ``(..., dim, dim)``.
     """
+    _validate_floors(eps)
     if vec.shape[-1] != dim:
         raise ValueError(f"Expected last dimension {dim}, got {vec.shape[-1]}.")
     pos = F.softplus(vec, beta=beta) + eps
@@ -131,10 +141,11 @@ def vec_to_log_diag_cov(
     Returns:
         Tuple ``(cov, L)`` of shape ``(..., dim, dim)``.
     """
+    _validate_floors(eps)
     if vec.shape[-1] != dim:
         raise ValueError(f"Expected last dimension {dim}, got {vec.shape[-1]}.")
-    if log_bound <= 0.0:
-        raise ValueError(f"log_bound must be positive, got {log_bound}.")
+    if not math.isfinite(log_bound) or log_bound <= 0.0:
+        raise ValueError(f"log_bound must be positive and finite, got {log_bound}.")
     bounded = log_bound * torch.tanh(vec / log_bound)
     var = torch.exp(bounded) + eps
     cov = torch.diag_embed(var)

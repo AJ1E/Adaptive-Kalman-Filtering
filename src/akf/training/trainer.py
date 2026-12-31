@@ -116,6 +116,10 @@ class NeuralAKFTrainer:
     """Unified M1–M4 unsupervised Neural-MLE Adaptive Kalman Filter trainer."""
 
     def __init__(self, actor: CovarianceActor, config: TrainingConfig) -> None:
+        if config.epochs < 1:
+            raise ValueError(f"epochs must be >= 1, got {config.epochs}.")
+        if config.eval_every < 1:
+            raise ValueError(f"eval_every must be >= 1, got {config.eval_every}.")
         if actor.mode != config.mode:
             raise ValueError(
                 f"Actor mode ({actor.mode}) does not match config mode ({config.mode})."
@@ -166,19 +170,8 @@ class NeuralAKFTrainer:
         Q_k: torch.Tensor,
         R_k: torch.Tensor,
     ) -> Dict[str, object]:
-        if self.config.solver == "consistent" and not self.config.joseph and not self.config.symmetrize:
-            return consistent_kf_step(
-                x_prev,
-                P_prev,
-                z_k,
-                F_k,
-                H_k,
-                Q_k,
-                R_k,
-                include_const=self.config.include_nll_const,
-                fail_on_invalid=self.config.fail_on_invalid,
-            )
-        return batched_kf_step(
+        step = consistent_kf_step if self.config.solver == "consistent" else batched_kf_step
+        return step(
             x_prev,
             P_prev,
             z_k,

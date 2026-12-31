@@ -27,7 +27,12 @@ from akf.evaluation.metrics import (
     compute_rmse_component,
     compute_rmse_euclidean,
 )
-from akf.filters.kalman import batched_kf_step, kalman_predict, kalman_update
+from akf.filters.kalman import (
+    batched_kf_step,
+    gaussian_log_likelihood,
+    kalman_predict,
+    kalman_update,
+)
 from akf.utils.seed import CUDATimer
 
 
@@ -115,6 +120,12 @@ def _pack_online_result(
     )
 
 
+def _validate_init_scales(init_q_scale: float, init_r_scale: float) -> None:
+    for name, value in (("init_q_scale", init_q_scale), ("init_r_scale", init_r_scale)):
+        if not math.isfinite(value) or value <= 0.0:
+            raise ValueError(f"{name} must be finite and positive, got {value}.")
+
+
 @torch.no_grad()
 def run_shakf(
     z_obs: torch.Tensor,
@@ -128,8 +139,11 @@ def run_shakf(
     min_cov: float = 1e-8,
     max_cov: float = 1e4,
     r_mode: str = "keep_prev",
+    init_q_scale: float = 1.0,
+    init_r_scale: float = 1.0,
 ) -> OnlineBaselineResult:
     """Sage-Husa Adaptive Kalman Filter (forgetting-factor covariance matching)."""
+    _validate_init_scales(init_q_scale, init_r_scale)
     if r_mode not in ("keep_prev", "diag_clamp"):
         raise ValueError(f"Unsupported r_mode: {r_mode!r}.")
     if not (0.0 <= forgetting_b < 1.0):
@@ -143,8 +157,8 @@ def run_shakf(
 
     x_curr = x0.unsqueeze(0).expand(B, -1).clone()
     P_curr = P0.unsqueeze(0).expand(B, -1, -1).clone()
-    Q_est = torch.eye(n, device=device, dtype=dtype).unsqueeze(0).repeat(B, 1, 1)
-    R_est = torch.eye(m, device=device, dtype=dtype).unsqueeze(0).repeat(B, 1, 1)
+    Q_est = (init_q_scale * torch.eye(n, device=device, dtype=dtype)).repeat(B, 1, 1)
+    R_est = (init_r_scale * torch.eye(m, device=device, dtype=dtype)).repeat(B, 1, 1)
 
     x_hist = z_obs.new_empty((B, T, n))
     P_hist = z_obs.new_empty((B, T, n, n))
@@ -242,18 +256,21 @@ def run_vbakf(
     rho: float = 1.0 - math.exp(-4.0),
     num_vb_iters: int = 10,
     min_cov: float = 1e-8,
+    init_q_scale: float = 1.0,
+    init_r_scale: float = 1.0,
 ) -> OnlineBaselineResult:
     """Variational Bayesian Adaptive Kalman Filter (Huang et al., IEEE TAC 2018, Alg. 1)."""
+    _validate_init_scales(init_q_scale, init_r_scale)
     B, T, m = z_obs.shape
     n = x0.shape[-1]
     device, dtype = z_obs.device, z_obs.dtype
 
     x_curr = x0.unsqueeze(0).expand(B, -1).clone()
     P_curr = P0.unsqueeze(0).expand(B, -1, -1).clone()
-    Q_nom = torch.eye(n, device=device, dtype=dtype).unsqueeze(0).expand(B, -1, -1)
+    Q_nom = (init_q_scale * torch.eye(n, device=device, dtype=dtype)).expand(B, -1, -1)
 
     u_curr = float(m + float(tau_R) + 1.0)
-    U_curr = float(tau_R) * torch.eye(m, device=device, dtype=dtype).unsqueeze(0).repeat(B, 1, 1)
+    U_curr = (float(tau_R) * init_r_scale * torch.eye(m, device=device, dtype=dtype)).repeat(B, 1, 1)
 
     x_hist = z_obs.new_empty((B, T, n))
     P_hist = z_obs.new_empty((B, T, n, n))
@@ -352,8 +369,11 @@ def run_vbrakf(
     a0: float = 5.0,
     b0: float = 50.0,
     min_cov: float = 1e-8,
+    init_q_scale: float = 1.0,
+    init_r_scale: float = 1.0,
 ) -> OnlineBaselineResult:
     """Beta-Gamma hierarchical robust variational Bayesian AKF (literature approximation)."""
+    _validate_init_scales(init_q_scale, init_r_scale)
     eff_e0 = min(max(float(e0), 1e-6), 1.0 - 1e-6)
     eff_f0 = 1.0 - eff_e0
     eff_a0, eff_b0 = float(a0), float(b0)
@@ -364,10 +384,10 @@ def run_vbrakf(
 
     x_curr = x0.unsqueeze(0).expand(B, -1).clone()
     P_curr = P0.unsqueeze(0).expand(B, -1, -1).clone()
-    Q_nom = torch.eye(n, device=device, dtype=dtype).unsqueeze(0).expand(B, -1, -1)
+    Q_nom = (init_q_scale * torch.eye(n, device=device, dtype=dtype)).expand(B, -1, -1)
 
     u_curr = float(m + float(tau_R) + 1.0)
-    U_curr = float(tau_R) * torch.eye(m, device=device, dtype=dtype).unsqueeze(0).repeat(B, 1, 1)
+    U_curr = (float(tau_R) * init_r_scale * torch.eye(m, device=device, dtype=dtype)).repeat(B, 1, 1)
     init_log_lam = float(torch.digamma(torch.tensor(eff_a0, dtype=torch.float64)).item()) - math.log(eff_b0)
 
     x_hist = z_obs.new_empty((B, T, n))
@@ -425,8 +445,11 @@ def run_vbrakf(
                     torch.bmm(H_b, P_vb), H_b.transpose(-1, -2)
                 )
 
-                tr_p = torch.clamp(torch.einsum("bij,bji->b", A_k, torch.linalg.inv(P_pred_est)), min=0.0)
-                tr_r = torch.clamp(torch.einsum("bij,bji->b", B_k, torch.linalg.inv(R_est)), min=0.0)
+                # Cyclicity of the trace allows a solve instead of an explicit inverse.
+                p_solved = torch.linalg.solve(P_pred_est, A_k)
+                r_solved = torch.linalg.solve(R_est, B_k)
+                tr_p = torch.diagonal(p_solved, dim1=-2, dim2=-1).sum(dim=-1).clamp_min(0.0)
+                tr_r = torch.diagonal(r_solved, dim1=-2, dim2=-1).sum(dim=-1).clamp_min(0.0)
 
                 elog_pi_p = torch.digamma(e_p) - torch.digamma(e_p + f_p)
                 elog_1m_p = torch.digamma(f_p) - torch.digamma(e_p + f_p)
@@ -498,16 +521,9 @@ _CD_COST_PENALTY = 1e30
 
 @torch.no_grad()
 def _cd_cost_term(innov: torch.Tensor, S_k: torch.Tensor, cholesky_ok: bool) -> torch.Tensor:
-    if cholesky_ok:
-        L_S = torch.linalg.cholesky(S_k)
-        logdet = 2.0 * torch.log(torch.diagonal(L_S, dim1=-2, dim2=-1)).sum(dim=-1)
-        sol = torch.cholesky_solve(innov.unsqueeze(-1), L_S)
-    else:
-        sign, logabs = torch.linalg.slogdet(S_k)
-        logdet = torch.where(sign > 0, logabs, torch.full_like(logabs, float("nan")))
-        sol = torch.linalg.solve(S_k, innov.unsqueeze(-1))
-    quad = torch.bmm(innov.unsqueeze(1), sol).squeeze(-1).squeeze(-1)
-    term = quad + logdet
+    # A batch-wide flag cannot identify which replay trajectories are usable.
+    likelihood, _ = gaussian_log_likelihood(innov, S_k, include_const=False)
+    term = -2.0 * likelihood
     return torch.where(torch.isfinite(term), term, torch.full_like(term, _CD_COST_PENALTY))
 
 
@@ -555,6 +571,7 @@ def _cd_fixed_backtrack_window_cost(
 ) -> torch.Tensor:
     B = z_ext.shape[0]
     total = z_ext.new_zeros((B,))
+    failed = torch.zeros_like(total, dtype=torch.bool)
     for idx in range(len(x_anchors)):
         x, P = x_anchors[idx], P_anchors[idx]
         x_safe, P_safe = x, P
@@ -565,8 +582,10 @@ def _cd_fixed_backtrack_window_cost(
                 x, P, z_ext[:, pos, :], F_ext[pos], H_ext[pos], Q_mat, R_mat,
                 joseph, symmetrize, x_safe, P_safe,
             )
+            # Only the last term is scored, but every replay step must succeed.
+            failed |= ~torch.isfinite(term) | (term >= _CD_COST_PENALTY)
         total = total + term
-    return total
+    return total.masked_fill(failed | ~torch.isfinite(total), _CD_COST_PENALTY)
 
 
 @torch.no_grad()
@@ -584,13 +603,15 @@ def _cd_point_backtrack_window_cost(
     B = z_win.shape[0]
     x, P = x_anchor, P_anchor
     total = z_win.new_zeros((B,))
+    failed = torch.zeros_like(total, dtype=torch.bool)
     for idx in range(z_win.shape[1]):
         term, x, P = _cd_calc_step(
             x, P, z_win[:, idx, :], F_win[idx], H_win[idx], Q_mat, R_mat,
             joseph, symmetrize, x_anchor, P_anchor,
         )
+        failed |= ~torch.isfinite(term) | (term >= _CD_COST_PENALTY)
         total = total + term
-    return total
+    return total.masked_fill(failed | ~torch.isfinite(total), _CD_COST_PENALTY)
 
 
 @torch.no_grad()
@@ -611,7 +632,10 @@ def _ecdm_one_step(
     cand[:, d] = torch.clamp(
         log_theta[:, d] + torch.log(rho[:, d]), min=min_log_var, max=max_log_var
     )
-    accept = torch.isfinite(cost_old) & (cost_old > cost_ex)
+    accept = (
+        torch.isfinite(cost_old) & torch.isfinite(cost_ex)
+        & (cost_ex < _CD_COST_PENALTY) & (cost_old > cost_ex)
+    )
     new_theta = log_theta.clone()
     new_theta[:, d] = torch.where(accept, cand[:, d], log_theta[:, d])
     rho_d = torch.where(accept, rho[:, d], 1.0 / rho[:, d])
@@ -645,6 +669,8 @@ def run_cd_mle_akf(
     rho_bound: float = 1.01,
     step_update_factor: float = 0.999,
     backtrack_length: int = 3,
+    init_q_scale: float = 1.0,
+    init_r_scale: float = 1.0,
 ) -> OnlineBaselineResult:
     """Exploratory Coordinate Descent MLE AKF family (Cheng et al., IEEE/CAA JAS 2025).
 
@@ -654,6 +680,7 @@ def run_cd_mle_akf(
         - ``"ICDAKF"``: Intermittent window + fixed-length backtracking.
         - ``"PICDAKF"``: Intermittent window + point backtracking.
     """
+    _validate_init_scales(init_q_scale, init_r_scale)
     valid_variants = ("SCDAKF", "PSCDAKF", "ICDAKF", "PICDAKF")
     if variant not in valid_variants:
         raise ValueError(f"variant must be in {valid_variants}, got {variant!r}.")
@@ -669,7 +696,14 @@ def run_cd_mle_akf(
     N = int(window_size)
     backtrack_len = int(backtrack_length)
 
-    log_theta = torch.zeros((B, dim_total), device=device, dtype=dtype)
+    log_q, log_r = math.log(init_q_scale), math.log(init_r_scale)
+    if not (min_log_var <= log_q <= max_log_var and min_log_var <= log_r <= max_log_var):
+        raise ValueError(
+            f"Logarithms of init_q_scale and init_r_scale must lie in [{min_log_var}, {max_log_var}]."
+        )
+    log_theta = torch.empty((B, dim_total), device=device, dtype=dtype)
+    log_theta[:, :n] = log_q
+    log_theta[:, n:] = log_r
     rho = torch.full((B, dim_total), float(rho_init), device=device, dtype=dtype)
     next_coord = 0
 

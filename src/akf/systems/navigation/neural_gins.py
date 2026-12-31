@@ -8,6 +8,7 @@ import numpy as np
 import torch
 
 from akf.filters.kalman import gaussian_log_likelihood, kalman_update
+from akf.filters.navigation_baselines import DEFAULT_NAV_BLOCK_STD
 from akf.models.actor import CovarianceActor
 from akf.systems.navigation.gins_runner import initial_covariance, run
 
@@ -19,6 +20,11 @@ class NeuralGINSFilter:
     ``driving_18d`` (18-dimensional IMU driving noise mapped through ``G`` with
     endpoint or trapezoidal discretization). Navigation feedback is detached
     from autograd after each GNSS update.
+
+    ``init_q_scale=None`` keeps the physically scaled per-block prior (the shared
+    ``DEFAULT_NAV_BLOCK_STD`` for ``direct_21d``); a float replaces it with a uniform
+    per-axis process-noise variance. ``init_r_scale=None`` defaults to ``0.05 ** 2``.
+    Every ``run()`` result records ``elapsed_sec`` plus GNSS accept/reject counts.
     """
 
     accepts_noise_map = True
@@ -77,8 +83,13 @@ class NeuralGINSFilter:
         if q_mode == "driving_18d":
             default_block_std = [2e-3, 3e-5, 1e-5, 1e-4, 1e-5, 1e-5]
         else:
-            default_block_std = [1e-3, 2e-3, 3e-5, 3e-6, 1e-4, 1e-5, 1e-5]
+            default_block_std = DEFAULT_NAV_BLOCK_STD
+        # init_q_scale=None -> physical per-block variances; a float -> uniform per-axis variance.
         q_scale = 1.0 if init_q_scale is None else float(init_q_scale)
+        if not np.isfinite(q_scale) or q_scale <= 0.0:
+            raise ValueError(f"init_q_scale must be positive and finite, got {init_q_scale}.")
+        if not np.isfinite(r_scale) or r_scale <= 0.0:
+            raise ValueError(f"init_r_scale must be positive and finite, got {init_r_scale}.")
         self.q_block_var = torch.tensor(
             np.repeat(np.square(default_block_std), 3) if init_q_scale is None else np.full(q_dim, q_scale),
             dtype=torch.float64,
@@ -100,6 +111,7 @@ class NeuralGINSFilter:
         opt_cls = torch.optim.Adam if optimizer == "adam" else torch.optim.SGD
         self.optimizer = opt_cls(self.actor.parameters(), lr=lr)
         self.updates = 0
+        self.nan_detected: bool = False
         self.gradient_norms: List[float] = []
         self.epoch_nll: List[Optional[float]] = []
         self.training = True
@@ -113,7 +125,21 @@ class NeuralGINSFilter:
         self.optimizer.zero_grad()
         losses = torch.stack(self.losses)
         loss = losses.mean() if self.loss_reduction == "mean" else losses.sum()
+        # Release the completed window even when its update must be skipped.
+        self.losses.clear()
+        if self.p is not None:
+            self.p = self.p.detach()
+        if not torch.isfinite(loss).item():
+            self.nan_detected = True
+            return
         loss.backward()
+        if any(
+            p.grad is not None and not torch.isfinite(p.grad).all().item()
+            for p in self.actor.parameters()
+        ):
+            self.optimizer.zero_grad(set_to_none=True)
+            self.nan_detected = True
+            return
         norm = torch.nn.utils.clip_grad_norm_(
             self.actor.parameters(),
             self.grad_clip if self.grad_clip is not None else float("inf"),
@@ -121,9 +147,6 @@ class NeuralGINSFilter:
         self.gradient_norms.append(float(norm))
         self.optimizer.step()
         self.updates += 1
-        self.losses = []
-        if self.p is not None:
-            self.p = self.p.detach()
 
     def segment_update(
         self,
@@ -183,6 +206,7 @@ class NeuralGINSFilter:
     def fit(self, imu: np.ndarray, gnss: np.ndarray, cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
         """Run training epochs (M2/M3) or single-pass online adaptation (M4)."""
         self.training = True
+        self.nan_detected = False
         results: List[Dict[str, Any]] = []
         for _ in range(self.epochs):
             self.p = torch.as_tensor(initial_covariance(cfg), dtype=torch.float64).unsqueeze(0)
