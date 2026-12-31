@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+title: "Adaptive-Kalman-Filtering: Unsupervised Neural Maximum-Likelihood Adaptive Kalman Filtering & Benchmarks"
+message: "If you use this software or benchmark suite in your research, please cite it using the metadata below."
+type: software
+abstract: >-
+  A PyTorch and NumPy research codebase for unsupervised adaptive Kalman
+  filtering using lightweight neural covariance networks trained on a Gaussian
+  innovation pseudo-likelihood objective without ground-truth states, together
+  with reproducible classical baselines on the 3D Lorenz-63 system and 21-state
+  loosely-coupled GNSS/INS navigation.
+authors:
+  - alias: "AJ1E"
+repository-code: "https://github.com/AJ1E/Adaptive-Kalman-Filtering"
+license: MIT
+version: "1.0.0"
+date-released: "2026-12-31"
+keywords:
+  - adaptive-kalman-filter
+  - kalman-filter
+  - maximum-likelihood-estimation
+  - state-estimation
+  - nonlinear-filtering
+  - lorenz-system
+  - gnss-ins
+  - pytorch
