@@ -38,6 +38,7 @@ CANONICAL = "M4 (Cholesky+SGD)"
 STABILIZED = "M4 (LogDiag+Adam)"
 REF = "KF(Ref)"
 M21 = "Neural-AKF M4 (21d)"
+M21_R025 = "Neural-AKF M4 (21d, r0=0.25)"
 M18 = "Neural-AKF M4 (18d)"
 PIC = "PICDAKF (tuned)"
 VB = "VBAKF (tuned)"
@@ -47,6 +48,7 @@ GATE_METHODS = [REF, M21, PIC, VB, M18]
 NAV_KEYS = {
     REF: "kf_ref",
     M21: "m4_21d",
+    M21_R025: "m4_21d",
     M18: "m4_18d",
     PIC: "picdakf",
     LEGACY: "picdakf",
@@ -593,13 +595,29 @@ def training(tr, curves):
             offset=offset,
             mfc=WHITE if label == "R" else PALETTE["m4"],
         )
+        band_opts = (
+            dict(
+                facecolor=to_rgba(PALETTE["m4"], 0.16),
+                edgecolor=to_rgba(PALETTE["m4"], 0.45),
+                lw=0.7,
+                ls="-",
+                zorder=1,
+            )
+            if label == "Q"
+            else dict(
+                facecolor=to_rgba(PALETTE["oracle_ukf"], 0.14),
+                edgecolor=to_rgba(SLATE, 0.7),
+                lw=0.95,
+                ls="--",
+                zorder=2,
+            )
+        )
         ax.fill_between(
             t,
             diag.min(axis=1),
             diag.max(axis=1),
-            color=PALETTE["m4"],
-            alpha=0.12,
-            label="3-axis min–max range" if label == "R" else None,
+            label=f"{label} 3-axis range",
+            **band_opts,
         )
     ax.set(xlabel="Time (s)", ylabel="Variance")
     ax.set_title("(b) Online M4 variance estimates  ·  start at 0.25 I", pad=9)
@@ -745,10 +763,13 @@ def _dumbbell(ax, synthetic, real):
     ax.set_xlim(right=ax.get_xlim()[1] * 2.5)
     ax.grid(axis="y", visible=False)
     ax.xaxis.set_major_formatter(StrMethodFormatter("{x:g}"))
-    ax.set_title("(b) Fair tuning  ·  before → after", pad=44)
+    ax.set_title("(b) Validation-tuned vs. legacy baselines", pad=44)
     handles = [
         Line2D([], [], color=SLATE, marker="o", ls="none", mfc=fill, label=name)
-        for fill, name in [(WHITE, "Legacy isotropic"), (SLATE, "Validation-tuned block scales")]
+        for fill, name in [
+            (SLATE, "← Validation-tuned block scales"),
+            (WHITE, "Legacy isotropic"),
+        ]
     ]
     _legend(ax, handles=handles, loc="lower center", bbox_to_anchor=(0.5, 1.06), ncol=2)
 
@@ -788,39 +809,58 @@ def _synthetic(ax, sample):
 
 
 def _real_comparison(ax, real):
-    methods = GATE_METHODS + [ASYM, "SHAKF (tuned)", "KF(Mis-I)"]
-    x = np.arange(len(methods), dtype=float)
-    # Give the long KF(Mis-Asym) label room on both sides.
-    x[4:] += [-0.06, 0.03, 0.32, 0.34]
+    methods = [
+        "KF(Mis-100x)",
+        M21_R025,
+        REF,
+        M21,
+        PIC,
+        VB,
+        M18,
+        ASYM,
+        "SHAKF (tuned)",
+        "KF(Mis-I)",
+    ]
+    x = np.array([0.0, 1.32, 2.38, 3.22, 4.18, 5.24, 6.14, 7.22, 8.38, 9.38])
     d2, d3 = [real.loc[d].loc[methods].to_numpy() for d in ("D2", "D3")]
     ax.vlines(x, d2, d3, lw=1.6, color=BAND)
     for values, key, marker, title, dy in [
-        (d2, "d2_accent", "o", "D2", -7),
-        (d3, "d3_accent", "s", "D3", 7),
+        (d2, "d2_accent", "o", "D2", -6.5),
+        (d3, "d3_accent", "s", "D3", 6.5),
     ]:
-        ax.scatter(x, values, color=PALETTE[key], s=30, marker=marker, label=title, zorder=4)
+        ax.scatter(x, values, color=PALETTE[key], s=28, marker=marker, label=title, zorder=4)
         for i, v in enumerate(values):
+            txt = (
+                f"{v:.3f}"
+                if v < 1
+                else f"{v:.2f}" if v < 10 else f"{v:.1f}" if v < 100 else f"{v:.0f}"
+            )
             ax.annotate(
-                f"{v:.2f}" if v < 10 else f"{v:.1f}" if v < 100 else f"{v:.0f}",
+                txt,
                 (x[i], v),
                 (0, dy),
                 textcoords="offset points",
                 ha="center",
                 va="top" if dy < 0 else "bottom",
-                fontsize=SMALL,
+                fontsize=6.6,
                 color=PALETTE[key],
             )
     ax.set(
-        yscale="log", ylabel=RMSE, xlim=(-0.5, x[-1] + 0.5), ylim=(d2.min() / 3.8, d3.max() * 3.8)
+        yscale="log", ylabel=RMSE, xlim=(-0.82, x[-1] + 0.68), ylim=(d2.min() / 3.8, d3.max() * 3.8)
     )
-    ax.set_xticks(
-        x,
-        [
-            m.removeprefix("Neural-AKF ").replace(" (", "\n(").replace("KF(Mis", "KF\n(Mis")
-            for m in methods
-        ],
-        fontsize=SMALL,
-    )
+    tick_labels = [
+        "KF\n(Mis-100x)",
+        "M4 (21d)\nr0=0.25",
+        "KF(Ref)",
+        "M4\n(21d)",
+        "PICDAKF\n(tuned)",
+        "VBAKF\n(tuned)",
+        "M4\n(18d)",
+        "KF\n(Mis-Asym)",
+        "SHAKF\n(tuned)",
+        "KF\n(Mis-I)",
+    ]
+    ax.set_xticks(x, tick_labels, fontsize=6.4)
     ax.grid(axis="x", visible=False)
     ax.yaxis.set_major_formatter(StrMethodFormatter("{x:g}"))
     ax.set_title("(d) i2Nav-WHU  ·  paired route comparison", pad=11)
@@ -831,8 +871,8 @@ def navigation(tr, syn, real):
     fig, axes = plt.subplots(
         2,
         2,
-        figsize=(10.6, 7.6),
-        gridspec_kw=dict(left=0.134, right=0.98, top=0.883, bottom=0.087, wspace=0.46, hspace=0.39),
+        figsize=(11.4, 7.6),
+        gridspec_kw=dict(left=0.125, right=0.985, top=0.883, bottom=0.087, wspace=0.36, hspace=0.39),
     )
     _outage(axes[0, 0], tr, real, "a", full=True)
     synthetic = syn.set_index("method").pos_3d
@@ -845,22 +885,31 @@ def navigation(tr, syn, real):
 
 def _outcomes(ax, raw):
     methods = [STABILIZED, CANONICAL, "PSCDAKF", "PICDAKF", "VBAKF", "SHAKF"]
-    counts = (
-        raw.groupby("method")[["converged", "final_window_sustained", "failed"]].sum().loc[methods]
+    enriched = raw.copy()
+    enriched["no_later_viol"] = (
+        enriched["converged"].fillna(False).astype(bool) & (enriched["late_violations"] == 0)
     )
-    total = raw.groupby("method").size().loc[methods].unique().item()
+    counts = (
+        enriched.groupby("method")[
+            ["converged", "final_window_sustained", "no_later_viol", "failed"]
+        ]
+        .sum()
+        .loc[methods]
+    )
+    total = enriched.groupby("method").size().loc[methods].unique().item()
     y = np.arange(len(methods))
     styles = [
         ("First sustained", SLATE, ""),
         ("Final 100", PALETTE["observation"], "///"),
+        ("No later viol.", PALETTE["oracle_iekf"], "\\\\\\"),
         ("Failed", PALETTE["d3_accent"], ""),
     ]
     for i, (name, color, hatch) in enumerate(styles):
         vals = counts.iloc[:, i].to_numpy()
         bars = ax.barh(
-            y + (i - 1) * 0.25,
+            y + (i - 1.5) * 0.215,
             vals,
-            height=0.21,
+            height=0.17,
             color=color,
             label=name,
             hatch=hatch,
@@ -868,26 +917,27 @@ def _outcomes(ax, raw):
             lw=0.45,
         )
         ax.bar_label(
-            bars, labels=[str(int(v)) if v else "" for v in vals], fontsize=SMALL, padding=2
+            bars, labels=[str(int(v)) if v else "" for v in vals], fontsize=6.4, padding=2.5
         )
     ax.set_yticks(
         y,
         ["M4 LogDiag", "M4 Cholesky", "PSCDAKF", "PICDAKF", "VBAKF (R only)", "SHAKF"],
         fontsize=SMALL,
     )
-    ax.set(xlim=(0, total), ylim=(len(y) - 0.45, -0.55), xlabel=f"Runs (out of {total} per method)")
+    ax.set(xlim=(0, total), ylim=(len(y) - 0.35, -0.60), xlabel=f"Runs (out of {total} per method)")
     ax.set_xticks(np.linspace(0, total, 6))
     for pos in y[counts.sum(axis=1).to_numpy() == 0]:
-        ax.text(total * 0.035, pos, "0 in all three", va="center", color=SLATE, fontsize=SMALL)
+        ax.text(total * 0.035, pos, "0 in all four", va="center", color=SLATE, fontsize=SMALL)
     ax.grid(axis="y", visible=False)
-    ax.set_title("(f) Convergence outcomes", pad=29)
+    ax.set_title("(f) Convergence outcomes", pad=36)
     _legend(
         ax,
         loc="lower center",
-        bbox_to_anchor=(0.43, 1.04),
-        ncol=3,
-        handlelength=1,
-        columnspacing=0.8,
+        bbox_to_anchor=(0.45, 1.035),
+        ncol=2,
+        handlelength=1.1,
+        columnspacing=0.9,
+        fontsize=SMALL - 0.4,
     )
 
 
@@ -926,7 +976,7 @@ def robustness(summary, raw, tr):
         ax = fig.add_subplot(gs[1, i])
         _corner_traces(ax, tr, q)
         ax.set_title(
-            f"({'de'[i]}) M4 LogDiag+Adam  ·  ALE({q})  ·  seed {seed}", pad=29, fontsize=8.8
+            f"({'de'[i]}) M4 LogDiag+Adam  ·  ALE({q})  ·  seed {seed}", pad=36, fontsize=8.8
         )
         if i == 0:
             _legend(
@@ -974,6 +1024,17 @@ def multiseed(paired, gate):
     )
     sensitivity.set_title("(b) i2Nav-WHU D3  ·  quality-gate sensitivity", pad=9)
     _legend(sensitivity, loc="upper left", bbox_to_anchor=(0.026, 0.97))
+    sensitivity.text(
+        0.975,
+        0.045,
+        "SHAKF (tuned) omitted for y-scale (53.6–232.6 m)",
+        transform=sensitivity.transAxes,
+        ha="right",
+        va="bottom",
+        fontsize=SMALL - 0.3,
+        color=SLATE,
+        bbox=dict(boxstyle="round,pad=0.3", facecolor=WHITE, edgecolor=BAND, lw=0.8),
+    )
     return fig
 
 
