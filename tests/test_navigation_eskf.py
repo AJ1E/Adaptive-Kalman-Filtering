@@ -412,3 +412,35 @@ def test_gnss_accept_reject_counters_and_elapsed() -> None:
     assert res_gated["gnss_accepted"] == 0
     assert res_gated["gnss_rejected"] == n_epochs
     assert np.isfinite(evaluate_navigation_errors(res_gated, truth)["rmse"]["pos_3d"])
+
+
+def test_gnss_gate_rejects_nonfinite_and_nonpositive_std() -> None:
+    imu, gnss, truth, cfg = generate_synthetic_gins_dataset(
+        duration_s=15.0, imu_hz=20.0, gnss_hz=1.0, outage_window=(6.0, 9.0), seed=29
+    )
+    corrupted = gnss.copy()
+    corrupted[0, 4:7] = [np.nan, 100.0, 100.0]
+    corrupted[1, 4:7] = [-0.1, 0.5, 0.5]
+    corrupted[2, 1] = np.nan
+
+    res_ref = run(imu, corrupted, cfg, mode="ref", output_interval=0.5, quality_max_m=5.0)
+    assert res_ref["gnss_rejected"] == 3
+    assert res_ref["gnss_accepted"] == len(corrupted) - 3
+    assert np.isfinite(evaluate_navigation_errors(res_ref, truth)["rmse"]["pos_3d"])
+
+    neural = NeuralGINSFilter(
+        mode="M4",
+        epochs=1,
+        window=5,
+        lr=0.005,
+        parameterization="log_diag",
+        q_mode="direct_21d",
+        init_r_scale=0.16,
+        output_interval=0.5,
+        quality_max_m=5.0,
+        seed=42,
+    )
+    res_m4 = neural.fit(imu, corrupted, cfg)[-1]
+    assert res_m4["gnss_rejected"] == 3
+    assert res_m4["gnss_accepted"] == len(corrupted) - 3
+    assert np.isfinite(evaluate_navigation_errors(res_m4, truth)["rmse"]["pos_3d"])

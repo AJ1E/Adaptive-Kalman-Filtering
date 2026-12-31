@@ -266,9 +266,12 @@ def run(
                     raw = np.zeros(6)
                 start = gt
             if mode != "ins" and gt >= t0:
-                accept = True
-                if quality_max_m is not None and gnss.shape[1] >= 7:
-                    if float(np.max(gnss[gi, 4:7])) > quality_max_m:
+                accept = bool(np.all(np.isfinite(gnss[gi, 1:4])))
+                if accept and gnss.shape[1] >= 7:
+                    gnss_std = gnss[gi, 4:7]
+                    if not (np.all(np.isfinite(gnss_std)) and np.all(gnss_std > 0.0)):
+                        accept = False
+                    elif quality_max_m is not None and float(np.max(gnss_std)) > quality_max_m:
                         accept = False
                 if accept:
                     gnss_accepted += 1

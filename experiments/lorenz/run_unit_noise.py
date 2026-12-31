@@ -243,30 +243,46 @@ def _run_offline_seed(seed: int, config: dict) -> Dict[str, Any]:
             dyn,
             z_val=splits["val"]["z_obs"],
         )
-        if tr.best_val_state_dict is not None:
+        if tr.best_val_state_dict is None or tr.best_val_epoch is None:
+            rows.append(
+                {
+                    "regime": "offline",
+                    "method": f"{mode} (Cholesky+SGD, best_val)",
+                    "seed": seed,
+                    "armse_euclidean": float("nan"),
+                    "armse_component": float("nan"),
+                    "median_rmse_euclidean": float("nan"),
+                    "final_ale_q": float("nan"),
+                    "final_ale_r": float("nan"),
+                    "elapsed_sec": tr.elapsed_sec,
+                    "failed": 1,
+                    "best_val_epoch": tr.best_val_epoch,
+                }
+            )
+        else:
             actor.load_state_dict(tr.best_val_state_dict)
-        ev = trainer.evaluate(
-            splits["test"]["z_obs"], splits["test"]["x0"], splits["test"]["P0"], dyn
-        )
-        re = compute_rmse_euclidean(ev.x_post, splits["test"]["x_true"])
-        rc = compute_rmse_component(ev.x_post, splits["test"]["x_true"])
-        ale_q = compute_ale(ev.Q_hist, splits["test"]["Q_true"])
-        ale_r = compute_ale(ev.R_hist, splits["test"]["R_true"])
-        rows.append(
-            {
-                "regime": "offline",
-                "method": f"{mode} (Cholesky+SGD, best_val)",
-                "seed": seed,
-                "armse_euclidean": compute_armse(re),
-                "armse_component": compute_armse(rc),
-                "median_rmse_euclidean": compute_median_rmse(re),
-                "final_ale_q": float(ale_q[-1]),
-                "final_ale_r": float(ale_r[-1]),
-                "elapsed_sec": tr.elapsed_sec,
-                "failed": int(tr.nan_detected or ev.nan_detected),
-                "best_val_epoch": tr.best_val_epoch,
-            }
-        )
+            ev = trainer.evaluate(
+                splits["test"]["z_obs"], splits["test"]["x0"], splits["test"]["P0"], dyn
+            )
+            re = compute_rmse_euclidean(ev.x_post, splits["test"]["x_true"])
+            rc = compute_rmse_component(ev.x_post, splits["test"]["x_true"])
+            ale_q = compute_ale(ev.Q_hist, splits["test"]["Q_true"])
+            ale_r = compute_ale(ev.R_hist, splits["test"]["R_true"])
+            rows.append(
+                {
+                    "regime": "offline",
+                    "method": f"{mode} (Cholesky+SGD, best_val)",
+                    "seed": seed,
+                    "armse_euclidean": compute_armse(re),
+                    "armse_component": compute_armse(rc),
+                    "median_rmse_euclidean": compute_median_rmse(re),
+                    "final_ale_q": float(ale_q[-1]),
+                    "final_ale_r": float(ale_r[-1]),
+                    "elapsed_sec": tr.elapsed_sec,
+                    "failed": int(tr.nan_detected or ev.nan_detected),
+                    "best_val_epoch": tr.best_val_epoch,
+                }
+            )
         if seed == 42:
             curves[mode] = {
                 "train_nll": tr.train_nll_history,

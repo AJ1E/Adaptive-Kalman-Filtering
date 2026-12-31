@@ -75,7 +75,7 @@ The Lorenz-63 runs [2] use seeds 101–130, $`q^2=r^2=1`$, $`N=100`$ trajectorie
 | VBAKF [5] | 1.6577 ± 0.0015 | [1.6571, 1.6582] | +22.38% |
 | SHAKF [3] | 3.3167 ± 0.0590 | [3.2947, 3.3387] | +144.85% |
 
-Oracle IEKF and UKF are known-noise approximations, not theoretical optima; **bold** marks the lowest adaptive ARMSE, though Oracle UKF (`1.3488`) is lower. M4 Canonical initializes at $`0.25I_3`$ and Stabilized at $`I_3`$; [paired differences](results/metrics/lorenz_unit_noise_paired_stats.csv) lie within ±0.5% of IEKF (point-estimate margin, not equivalence). On matched single-stream runs ($`N=10, B=1`$), M4 LogDiag+Adam scores 1.3480 vs. IEKF 1.3436 (+0.33%) and PSCDAKF 1.4353 (−6.08%)—smaller batch $`N=10`$ shifts sample RMSE downward ~0.8% via `sqrt` concavity (Oracle IEKF `1.3436` vs. `1.3546` at $`N=100`$). [Offline M1–M3](docs/results.md)
+Oracle IEKF and UKF are known-noise approximations, not theoretical optima; **bold** marks the lowest adaptive ARMSE, though Oracle UKF (`1.3488`) is lower. M4 Canonical initializes at $`0.25I_3`$ and Stabilized at $`I_3`$; in [paired comparisons](results/metrics/lorenz_unit_noise_paired_stats.csv), Canonical (−0.09%) lies inside the ±0.5% descriptive margin vs. IEKF while Stabilized (+0.52%) falls just outside (point-estimate margin, not equivalence). On matched single-stream runs ($`N=10, B=1`$), M4 LogDiag+Adam scores 1.3480 vs. IEKF 1.3436 (+0.33%) and PSCDAKF 1.4353 (−6.08%)—smaller batch $`N=10`$ shifts sample RMSE downward ~0.8% via `sqrt` concavity (Oracle IEKF `1.3436` vs. `1.3546` at $`N=100`$). [Offline M1–M3](docs/results.md)
 
 ### Robustness to mis-specified initialization
 
@@ -116,7 +116,7 @@ A disjoint synthetic validation run (seed 101) froze [baseline settings](configs
 **Bold** marks lowest adaptive RMSE on Synthetic. Unbolded `M4 (21d, r0=0.25)` is a diagnostic common-prior control sharing tuned PICDAKF/VBAKF's `r0=0.25` prior (`—` on Synthetic: `init_r_scale=0.16`), not an overall winner—fixed `KF(Mis-100x)` hits `3.11 m` on gated D3. `Mis-100x` scales $`Q,R`$ by 100×, `Mis-Asym` shifts $`Q/R`$ by $`10^4\times`$ ($`100Q, 0.01R`$), `Mis-I` uses identity matrices.
 
 - **D2 (353 s)** · With default `0.05^2` prior, `M4 (21d)` scores 1.066 m vs. tuned PICDAKF 1.022 m and `KF(Ref)` 1.023 m. Under the shared `r0=0.25` prior, this route-specific common-prior diagnostic reaches 0.851 m on D2—an RMSE reduction under matched prior on this route, not formal proof of statistical covariance calibration.
-- **D3 (736 s)** · With the 5 m gate, `M4 (21d)` scores 5.14 m in 41.6 s vs. 6.06 m in 109.7 s for tuned PICDAKF; the `r0=0.25` diagnostic reaches 4.09 m in 49.5 s (vs. `KF(Ref)` 4.52 m), but fixed `KF(Mis-100x)` remains lowest at 3.11 m and `r0=0.25` is absent from the gate sweep. During outages/rejections, pure INS propagates and M4 freezes covariance updates. [Removing the gate](results/metrics/gins_d3_gate_ablation.csv) brings default `M4 (21d)` and tuned PICDAKF to 3.73 m.
+- **D3 (736 s)** · With the 5 m gate, `M4 (21d)` scores 5.14 m in 37.6 s vs. 6.06 m in 62.7 s for tuned PICDAKF; the `r0=0.25` diagnostic reaches 4.09 m in 40.0 s (vs. `KF(Ref)` 4.52 m), but fixed `KF(Mis-100x)` remains lowest at 3.11 m and `r0=0.25` is absent from the gate sweep. During outages/rejections, pure INS propagates and M4 freezes covariance updates. [Removing the gate](results/metrics/gins_d3_gate_ablation.csv) brings default `M4 (21d)` and tuned PICDAKF to 3.73 m.
 - **Practical selection** · Prefer `M4 LogDiag+Adam` on the Lorenz initialization grid (`0/125` failures across 0.01×–100× starts) and `M4 Canonical` for near-unit Lorenz estimation. For 21-state navigation, `M4 (21d)` leads default-prior adaptive runs only on the tested routes and gate settings (synthetic and D3 5 m gate with default `0.05^2` prior); tuned `PICDAKF`/`VBAKF` are the non-neural choices.
 
 ## Reproducing Experiments (Levels 1–4)
@@ -143,7 +143,7 @@ python scripts/download_i2nav_data.py --subset d2_d3 --out-dir data/raw/i2nav
 python experiments/navigation/run_i2nav_gins.py --datasets D2 D3 --run-gate-ablation --out-dir outputs/nav
 ```
 
-[CI](.github/workflows/ci.yml) runs Ruff, 101 pytest checks, smoke tests, archive checks and Figs. 2–10 regeneration on Ubuntu and Windows.
+[CI](.github/workflows/ci.yml) runs Ruff, 103 pytest checks, smoke tests, archive checks and Figs. 2–10 regeneration on Ubuntu and Windows.
 
 ## Documentation & Repository Layout
 

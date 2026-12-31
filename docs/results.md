@@ -229,20 +229,20 @@ Neural-AKF M4 (21d) has the lowest full-trajectory error in the [synthetic resul
 
 | Method | `pos_3d` | `outage_pos_3d` | `recovery_pos_3d` | `peak_pos_3d` | `elapsed_sec` |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| INS-only | 93.023 | 34.295 | 80.293 | 240.462 | 1.1 |
-| KF(Ref) | 0.480 | 0.796 | 0.500 | 1.547 | 1.7 |
-| KF(Mis-100x) | 0.433 | 0.656 | 0.496 | 1.234 | 1.6 |
-| KF(Mis-Asym) | 2.522 | 5.733 | 0.780 | 11.215 | 1.7 |
-| KF(Mis-I) | 487.116 | 1137.509 | 17.454 | 2460.238 | 1.7 |
-| Neural-AKF M4 (21d) | 0.391 | 0.464 | 0.491 | 0.909 | 3.0 |
-| Neural-AKF M4 (18d) | 0.512 | 0.890 | 0.502 | 1.764 | 2.1 |
-| VBAKF (tuned) | 0.883 | 1.871 | 0.551 | 3.742 | 1.7 |
-| PICDAKF (tuned) | 0.843 | 1.790 | 0.512 | 3.812 | 3.2 |
-| SHAKF (tuned) | 5.738 | 13.322 | 0.798 | 28.025 | 1.5 |
-| IAKF (tuned) | 5902.441 | 446.885 | 5125.959 | 15686.521 | 2.4 |
-| VBAKF (legacy) | 11.908 | 27.767 | 0.953 | 69.501 | 1.8 |
-| PICDAKF (legacy) | 8.540 | 19.900 | 0.827 | 47.203 | 2.6 |
-| SHAKF (legacy) | 43.706 | 102.055 | 1.169 | 242.873 | 2.1 |
+| INS-only | 93.023 | 34.295 | 80.293 | 240.462 | 2.0 |
+| KF(Ref) | 0.480 | 0.796 | 0.500 | 1.547 | 2.9 |
+| KF(Mis-100x) | 0.433 | 0.656 | 0.496 | 1.234 | 2.9 |
+| KF(Mis-Asym) | 2.522 | 5.733 | 0.780 | 11.215 | 2.4 |
+| KF(Mis-I) | 487.116 | 1137.509 | 17.454 | 2460.238 | 2.6 |
+| Neural-AKF M4 (21d) | 0.391 | 0.464 | 0.491 | 0.909 | 1.9 |
+| Neural-AKF M4 (18d) | 0.512 | 0.890 | 0.502 | 1.764 | 1.7 |
+| VBAKF (tuned) | 0.883 | 1.871 | 0.551 | 3.742 | 2.2 |
+| PICDAKF (tuned) | 0.843 | 1.790 | 0.512 | 3.812 | 6.3 |
+| SHAKF (tuned) | 5.738 | 13.322 | 0.798 | 28.025 | 3.2 |
+| IAKF (tuned) | 5902.441 | 446.885 | 5125.959 | 15686.521 | 3.3 |
+| VBAKF (legacy) | 11.908 | 27.767 | 0.953 | 69.501 | 2.3 |
+| PICDAKF (legacy) | 8.540 | 19.900 | 0.827 | 47.203 | 2.4 |
+| SHAKF (legacy) | 43.706 | 102.055 | 1.169 | 242.873 | 2.9 |
 
 ### i2Nav-WHU D2 (353 s, multiple outages)
 
@@ -250,43 +250,43 @@ In the [public-data results](../results/metrics/gins_i2nav_summary.csv), with th
 
 | Method | `pos_3d` | `outage_pos_3d` | `recovery_pos_3d` | `peak_pos_3d` | `elapsed_sec` |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| INS-only | 27866.009 | 25629.024 | 33285.425 | 63806.609 | 20.9 |
-| KF(Ref) | 1.023 | 1.428 | 0.663 | 4.224 | 23.6 |
-| KF(Mis-100x) | 2.279 | 1.434 | 0.673 | 12.366 | 19.9 |
-| KF(Mis-Asym) | 3.238 | 4.943 | 0.898 | 26.193 | 20.4 |
-| KF(Mis-I) | 69.121 | 106.728 | 2.312 | 572.720 | 27.3 |
-| Neural-AKF M4 (21d) | 1.066 | 1.552 | 0.652 | 5.300 | 34.7 |
-| Neural-AKF M4 (21d, r0=0.25) | 0.851 | 1.204 | 0.517 | 3.665 | 18.4 |
-| Neural-AKF M4 (18d) | 1.567 | 2.351 | 0.676 | 11.564 | 28.9 |
-| VBAKF (tuned) | 1.296 | 1.878 | 0.772 | 5.930 | 23.7 |
-| PICDAKF (tuned) | 1.022 | 1.473 | 0.669 | 3.790 | 25.5 |
-| SHAKF (tuned) | 12.215 | 18.744 | 2.524 | 84.384 | 18.8 |
-| IAKF (tuned) | 457.570 | 388.599 | 605.176 | 1184.559 | 24.8 |
-| VBAKF (legacy) | 32.859 | 50.734 | 1.336 | 291.326 | 26.1 |
-| PICDAKF (legacy) | 28.213 | 43.558 | 1.317 | 241.336 | 36.1 |
-| SHAKF (legacy) | 43.281 | 66.720 | 4.784 | 298.174 | 21.4 |
+| INS-only | 27866.009 | 25629.024 | 33285.425 | 63806.609 | 25.4 |
+| KF(Ref) | 1.023 | 1.428 | 0.663 | 4.224 | 25.7 |
+| KF(Mis-100x) | 2.279 | 1.434 | 0.673 | 12.366 | 22.6 |
+| KF(Mis-Asym) | 3.238 | 4.943 | 0.898 | 26.193 | 20.5 |
+| KF(Mis-I) | 69.121 | 106.728 | 2.312 | 572.720 | 19.6 |
+| Neural-AKF M4 (21d) | 1.066 | 1.552 | 0.652 | 5.300 | 17.9 |
+| Neural-AKF M4 (21d, r0=0.25) | 0.851 | 1.204 | 0.517 | 3.665 | 17.8 |
+| Neural-AKF M4 (18d) | 1.567 | 2.351 | 0.676 | 11.564 | 19.6 |
+| VBAKF (tuned) | 1.296 | 1.878 | 0.772 | 5.930 | 29.3 |
+| PICDAKF (tuned) | 1.022 | 1.473 | 0.669 | 3.790 | 33.3 |
+| SHAKF (tuned) | 12.215 | 18.744 | 2.524 | 84.384 | 25.9 |
+| IAKF (tuned) | 457.570 | 388.599 | 605.176 | 1184.559 | 23.5 |
+| VBAKF (legacy) | 32.859 | 50.734 | 1.336 | 291.326 | 22.4 |
+| PICDAKF (legacy) | 28.213 | 43.558 | 1.317 | 241.336 | 30.8 |
+| SHAKF (legacy) | 43.281 | 66.720 | 4.784 | 298.174 | 31.0 |
 
 ### i2Nav-WHU D3 (736 s, 56 s outage, 5.0 m gate)
 
-With the default `0.05^2` RTK prior, M4 (21d) leads the adaptive methods at **5.138 m in 41.6 s**, followed by tuned PICDAKF at **6.060 m in 109.7 s** and tuned VBAKF at **7.294 m**. Under the common `r0 = 0.25` prior shared with tuned `PICDAKF`/`VBAKF`, the route-specific diagnostic control `Neural-AKF M4 (21d, r0=0.25)` improves to **4.090 m in 49.5 s**, below `KF(Ref)` (`4.522 m`) and the tuned classical baselines on this route; however, fixed `KF(Mis-100x)` remains lowest on gated D3 at `3.109 m` (`3.11 m`). As above, trajectory RMSE changes under a common prior are diagnostic and do not by themselves prove statistical calibration.
+With the default `0.05^2` RTK prior, M4 (21d) leads the adaptive methods at **5.138 m in 37.6 s**, followed by tuned PICDAKF at **6.060 m in 62.7 s** and tuned VBAKF at **7.294 m**. Under the common `r0 = 0.25` prior shared with tuned `PICDAKF`/`VBAKF`, the route-specific diagnostic control `Neural-AKF M4 (21d, r0=0.25)` improves to **4.090 m in 40.0 s**, below `KF(Ref)` (`4.522 m`) and the tuned classical baselines on this route; however, fixed `KF(Mis-100x)` remains lowest on gated D3 at `3.109 m` (`3.11 m`). As above, trajectory RMSE changes under a common prior are diagnostic and do not by themselves prove statistical calibration.
 
 | Method | `pos_3d` | `outage_pos_3d` | `recovery_pos_3d` | `peak_pos_3d` | `elapsed_sec` |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| INS-only | 178904.510 | 156059.236 | 182230.365 | 377563.404 | 71.1 |
-| KF(Ref) | 4.522 | 7.066 | 20.443 | 26.391 | 56.7 |
-| KF(Mis-100x) | 3.109 | 4.093 | 10.666 | 14.194 | 42.6 |
-| KF(Mis-Asym) | 30.806 | 48.487 | 167.817 | 223.819 | 42.2 |
-| KF(Mis-I) | 3641.054 | 5051.697 | 20405.653 | 27856.655 | 47.1 |
-| Neural-AKF M4 (21d) | 5.138 | 8.592 | 24.174 | 30.984 | 41.6 |
-| Neural-AKF M4 (21d, r0=0.25) | 4.090 | 6.408 | 17.245 | 22.065 | 49.5 |
-| Neural-AKF M4 (18d) | 12.760 | 20.235 | 68.297 | 90.907 | 39.4 |
-| VBAKF (tuned) | 7.294 | 12.241 | 36.764 | 47.513 | 48.3 |
-| PICDAKF (tuned) | 6.060 | 9.091 | 30.706 | 40.705 | 109.7 |
-| SHAKF (tuned) | 232.564 | 331.340 | 1297.220 | 1795.235 | 52.0 |
-| IAKF (tuned) | 789.429 | 463.146 | 481.550 | 2071.440 | 36.7 |
-| VBAKF (legacy) | 185.324 | 270.007 | 1029.361 | 1410.453 | 50.4 |
-| PICDAKF (legacy) | 92.050 | 134.822 | 510.624 | 696.172 | 64.9 |
-| SHAKF (legacy) | 1398.159 | 1976.813 | 7800.027 | 10790.712 | 41.1 |
+| INS-only | 178904.510 | 156059.236 | 182230.365 | 377563.404 | 40.4 |
+| KF(Ref) | 4.522 | 7.066 | 20.443 | 26.391 | 52.3 |
+| KF(Mis-100x) | 3.109 | 4.093 | 10.666 | 14.194 | 75.3 |
+| KF(Mis-Asym) | 30.806 | 48.487 | 167.817 | 223.819 | 59.8 |
+| KF(Mis-I) | 3641.054 | 5051.697 | 20405.653 | 27856.655 | 47.4 |
+| Neural-AKF M4 (21d) | 5.138 | 8.592 | 24.174 | 30.984 | 37.6 |
+| Neural-AKF M4 (21d, r0=0.25) | 4.090 | 6.408 | 17.245 | 22.065 | 40.0 |
+| Neural-AKF M4 (18d) | 12.760 | 20.235 | 68.297 | 90.907 | 41.7 |
+| VBAKF (tuned) | 7.294 | 12.241 | 36.764 | 47.513 | 44.7 |
+| PICDAKF (tuned) | 6.060 | 9.091 | 30.706 | 40.705 | 62.7 |
+| SHAKF (tuned) | 232.564 | 331.340 | 1297.220 | 1795.235 | 69.8 |
+| IAKF (tuned) | 789.429 | 463.146 | 481.550 | 2071.440 | 55.0 |
+| VBAKF (legacy) | 185.324 | 270.007 | 1029.361 | 1410.453 | 58.9 |
+| PICDAKF (legacy) | 92.050 | 134.822 | 510.624 | 696.172 | 66.0 |
+| SHAKF (legacy) | 1398.159 | 1976.813 | 7800.027 | 10790.712 | 49.6 |
 
 ![21-state GNSS/INS navigation results across synthetic, D2, and D3 benchmarks](../assets/figures/fig8_gnss_ins_navigation.png)
 *Fig. 8. 21-state GNSS/INS results: (a) D3 56 s outage profile, (b) legacy isotropic vs validation-tuned block-scaled baselines, (c) 120 s synthetic comparison, and (d) paired D2/D3 route RMSE.*

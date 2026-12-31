@@ -15,7 +15,7 @@ In [kalman.py](../src/akf/filters/kalman.py), `torch.linalg.cholesky_ex` returns
 
 With `fail_on_invalid=False`, the solver evaluates the gain and likelihood only for valid rows. Failed rows receive `NaN` gains and likelihoods, which propagate to their own posterior states and covariances. Valid trajectories retain their own results. The aggregate `cholesky_ok` flag is false if any row fails. With `fail_on_invalid=True`, an invalid factorization raises `FloatingPointError` with the trajectory index, pivot status and asymmetry.
 
-The standard gain and log likelihood reuse one Cholesky factor. The diagnostic `consistent_kf_step` instead solves $`K S=P^-H^\top`$ using the full matrix through `solve_ex`. It skips the symmetry tolerance to accommodate drift, retains the factor checks for likelihood evaluation and checks the linear solve for singular or non-finite results.
+The standard gain and log likelihood reuse one Cholesky factor. The diagnostic `consistent_kf_step` instead solves $`K S=P^-H^\top`$ using the full matrix through `solve_ex`, while enforcing the same scale-aware symmetry and Cholesky SPD checks for likelihood evaluation and checking the linear solve for singular or non-finite results.
 
 **Stop-gradient state linearization (`detach_state=True`).** In the Lorenz-63 experiments, `make_lorenz_dynamics_fn(detach_state=True)` detaches the posterior state estimate (`x.detach()`) before constructing $`A(\hat{x}_{k-1}^+)`$ and the Taylor transition matrix $`F_k`$. Gradients therefore flow through the linear Kalman recursion with respect to $`(Q_k, R_k)`$ while treating $`F_k`$ as locally constant at each step, rather than differentiating through the state dependence of $`F_k(\hat{x}_{k-1}^+)`$.
 

@@ -75,7 +75,7 @@ Lorenz-63 实验 [2] 采用随机种子 101–130，$`q^2=r^2=1`$，每个种子
 | VBAKF [5] | 1.6577 ± 0.0015 | [1.6571, 1.6582] | +22.38% |
 | SHAKF [3] | 3.3167 ± 0.0590 | [3.2947, 3.3387] | +144.85% |
 
-Oracle IEKF 和 UKF 均为已知噪声的近似非线性滤波，不代表理论最优界；表中**粗体**标出自适应方法中最低的 ARMSE，而已知噪声 Oracle UKF（`1.3488`）更低。M4 标准版与稳定版的初始协方差目标分别为 $`0.25I_3`$ 与 $`I_3`$；相对 IEKF 的[配对差异](results/metrics/lorenz_unit_noise_paired_stats.csv)落在 ±0.5% 内（仅描述点估计，非等效检验）。在单流测试上（$`N=10, B=1`$），M4 LogDiag+Adam 为 1.3480，较 IEKF（1.3436）+0.33%，较 PSCDAKF（1.4353）−6.08%——较小的评估批量 $`N=10`$ 会因 `sqrt` 凹性使样本 RMSE 下移约 0.8%（Oracle IEKF：`1.3436` 对比 $`N=100`$ 时的 `1.3546`）。[离线 M1–M3](docs/results.md)
+Oracle IEKF 和 UKF 均为已知噪声的近似非线性滤波，不代表理论最优界；表中**粗体**标出自适应方法中最低的 ARMSE，而已知噪声 Oracle UKF（`1.3488`）更低。M4 标准版与稳定版的初始协方差目标分别为 $`0.25I_3`$ 与 $`I_3`$；在相对 IEKF 的[配对比较](results/metrics/lorenz_unit_noise_paired_stats.csv)中，标准版（−0.09%）落在 ±0.5% 描述性边界内，而稳定版（+0.52%）略超出该边界（仅描述点估计，非等效检验）。在单流测试上（$`N=10, B=1`$），M4 LogDiag+Adam 为 1.3480，较 IEKF（1.3436）+0.33%，较 PSCDAKF（1.4353）−6.08%——较小的评估批量 $`N=10`$ 会因 `sqrt` 凹性使样本 RMSE 下移约 0.8%（Oracle IEKF：`1.3436` 对比 $`N=100`$ 时的 `1.3546`）。[离线 M1–M3](docs/results.md)
 
 ### 初始协方差失配下的鲁棒性
 
@@ -116,7 +116,7 @@ Oracle IEKF 和 UKF 均为已知噪声的近似非线性滤波，不代表理论
 **粗体**标出合成轨迹上最低的自适应 RMSE；未加粗的 `M4 (21d, r0=0.25)` 行为路线特异的诊断性共先验对照（与调参 PICDAKF/VBAKF 共用 `r0=0.25` 初始量测方差先验；合成轨迹因采用 `init_r_scale=0.16` 记为 `—`），并非总冠军：固定参数 `KF(Mis-100x)` 在门限 D3 上达到 `3.11 m`。`Mis-100x` 将 $`Q,R`$ 同放大 100×，`Mis-Asym` 将 $`Q/R`$ 偏移 $`10^4\times`$（$`100Q, 0.01R`$），`Mis-I` 为非物理单位阵。
 
 - **D2（353 s）**　默认 `0.05^2` RTK 先验下，`M4 (21d)` 为 1.066 m，调参 PICDAKF 为 1.022 m，`KF(Ref)` 为 1.023 m。在与调参基线共用的 `r0=0.25` 先验下，该路线特异的共先验诊断对照达到 0.851 m——这仅说明该路线在匹配先验下的 RMSE 改善，不构成协方差统计标定的形式化证明。
-- **D3（736 s）**　5 m 门限下，默认 `M4 (21d)` 为 5.14 m / 41.6 s，调参 PICDAKF 为 6.06 m / 109.7 s；`r0=0.25` 诊断对照为 4.09 m / 49.5 s（优于 `KF(Ref)` 的 4.52 m），但固定 `KF(Mis-100x)` 仍以 3.11 m 最低，且 `r0=0.25` 未纳入门限扫描。失锁或拒收期间仅做纯惯导编排并冻结协方差更新。[取消门限](results/metrics/gins_d3_gate_ablation.csv)后默认 `M4 (21d)` 与调参 PICDAKF 均降至 3.73 m。
+- **D3（736 s）**　5 m 门限下，默认 `M4 (21d)` 为 5.14 m / 37.6 s，调参 PICDAKF 为 6.06 m / 62.7 s；`r0=0.25` 诊断对照为 4.09 m / 40.0 s（优于 `KF(Ref)` 的 4.52 m），但固定 `KF(Mis-100x)` 仍以 3.11 m 最低，且 `r0=0.25` 未纳入门限扫描。失锁或拒收期间仅做纯惯导编排并冻结协方差更新。[取消门限](results/metrics/gins_d3_gate_ablation.csv)后默认 `M4 (21d)` 与调参 PICDAKF 均降至 3.73 m。
 - **选型建议**　跨量级未知初始尺度下的 Lorenz 初值网格优先 `M4 LogDiag+Adam`（0.01×–100× 起始下 `0/125` 失败），近单位噪声 Lorenz 估计优先 `M4 Canonical`；21 维导航中，`M4 (21d)` 仅在所测路线与门限设置（默认 `0.05^2` 先验、合成与 D3 5 m 门限）下领跑默认先验自适应方法，经典非神经基线可选调参 `PICDAKF`/`VBAKF`。
 
 ## 复现实验 1–4 级
@@ -143,7 +143,7 @@ python scripts/download_i2nav_data.py --subset d2_d3 --out-dir data/raw/i2nav
 python experiments/navigation/run_i2nav_gins.py --datasets D2 D3 --run-gate-ablation --out-dir outputs/nav
 ```
 
-[CI](.github/workflows/ci.yml) 在 Ubuntu/Windows 执行 Ruff、101 项 pytest 测试、冒烟测试、存档校验与图 2–10 重绘。
+[CI](.github/workflows/ci.yml) 在 Ubuntu/Windows 执行 Ruff、103 项 pytest 测试、冒烟测试、存档校验与图 2–10 重绘。
 
 ## 技术文档与仓库结构
 

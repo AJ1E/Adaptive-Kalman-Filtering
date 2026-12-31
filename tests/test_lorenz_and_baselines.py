@@ -233,3 +233,40 @@ def test_multi_seed_m4_pipeline_bitwise_deterministic(seed: int) -> None:
     second = _run()
     for key, value in first.items():
         assert torch.equal(value, second[key]), f"Non-deterministic output in {key!r}"
+
+
+def test_offline_training_flags_nonfinite_validation_as_no_checkpoint() -> None:
+    data = generate_lorenz_dataset(num_traj=4, seq_len=12, q2=1.0, r2=1.0, seed=42)
+    dyn = make_lorenz_dynamics_fn(detach_state=True)
+    z_val = data["z_obs"][:2].clone()
+    z_val[:, 0, 0] = float("nan")
+
+    actor = CovarianceActor(
+        mode="M2",
+        obs_dim=3,
+        state_dim=3,
+        hidden_dims=(8,),
+        parameterization="cholesky",
+        init_q_scale=1.0,
+        init_r_scale=1.0,
+    ).double()
+    trainer = NeuralAKFTrainer(
+        actor,
+        TrainingConfig(
+            mode="M2",
+            epochs=2,
+            lr=1e-3,
+            optimizer="sgd",
+            eval_every=1,
+            fail_on_invalid=False,
+        ),
+    )
+    res = trainer.train(
+        data["z_obs"][2:],
+        data["x0"],
+        data["P0"],
+        dyn,
+        z_val=z_val,
+    )
+    assert res.best_val_epoch is None
+    assert res.best_val_state_dict is None

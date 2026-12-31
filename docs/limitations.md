@@ -28,7 +28,7 @@ Holding true noise fixed and varying initial covariances produced a different fa
 
 **Noise controls.** `KF(Mis-100x)` preserves the process-to-measurement noise ratio. Exact gain invariance requires a correspondingly scaled prior. Here $`P_0`$ remains fixed, so transient differences can affect the trajectory. `KF(Mis-Asym)` changes relative weighting while retaining physical structure (`q_scale=100`, `r_scale=0.01`). The legacy `KF(Mis-I)` strawman uses $`Q_d=I_{21}`$ across states with different units and $`R=I_3`$. Its errors provide little evidence about realistic calibration errors.
 
-**Segment-adaptive measurement noise.** Segment-adaptive navigation baselines (`segment_adaptive=True`) estimate an adaptive scalar/diagonal `R` internally in `segment_update` rather than using the receiver's time-varying `R_k = diag(sigma_GNSS,k^2)` applied by `KF(Ref)`. They therefore do not directly track epoch-wise receiver-reported measurement accuracy.
+**Segment-adaptive measurement noise.** Segment-adaptive navigation baselines (`segment_adaptive=True`) estimate internal adaptive `R` matrices (full $`3\times 3`$ for SHAKF/IAKF/VBAKF, diagonal for PICDAKF/Neural-M4) in `segment_update` rather than using the receiver's time-varying `R_k = diag(sigma_GNSS,k^2)` applied by `KF(Ref)`. They therefore do not directly track epoch-wise receiver-reported measurement accuracy.
 
 **Closed-loop feedback and outages.** Neural covariance gradients span a window of GNSS updates. The navigation correction is detached before strapdown mechanization, so gradients do not traverse the full nonlinear feedback loop. A single process-noise contribution per accepted GNSS interval approximates noise accumulation across long gaps.
 
