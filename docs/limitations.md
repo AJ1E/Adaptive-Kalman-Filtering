@@ -1,18 +1,31 @@
-# Known Limitations & Scientific Boundaries
+# Limitations and interpretation
 
-This project documents negative results, numerical boundaries, and modeling assumptions explicitly:
+## What the Lorenz comparisons establish
 
-1. **Low-Noise Regime Sensitivity of Canonical Full-Cholesky SGD**:
-   Under canonical full-Cholesky + fixed-LR SGD (`lr=0.01`, unnormalized window sum), extreme noise-ratio corners (especially $`r^2 \le 0.01, q^2 = 10`$) suffer from $`O(1/S^2)`$ NLL curvature amplification and prior-scale dominance. Switching to the bounded log-variance diagonal parameterization with Adam and Joseph updates (`M4 LogDiag+Adam`) completes all 25 grid cells with zero numerical failures, at the cost of restricting $`(Q, R)`$ to diagonal structure. Even so, the high-$`q^2`$/low-$`r^2`$ corner remains challenging (3.4–10.2× above Oracle IEKF).
-2. **Zero-Hidden-Layer Architecture Instability**:
-   Removing hidden layers (`hidden_dims = ()`) couples the raw observation norm $`\|z_k\|^2`$ directly to the covariance head, causing supercritical SGD updates once $`P_k`$ contracts (3/5 seeds fail for Cholesky+SGD). Adding at least one hidden layer (`[16]` or `[32, 32]`) resolves this instability.
-3. **Current-Observation Innovation Pseudo-Likelihood**:
-   In step-wise modes (M2–M4), passing the current observation $`z_k`$ into $`\mathcal{F}_\theta(z_k)`$` to determine `$(Q_k, R_k)$` before scoring `$`e_k = z_k - H_k \hat{x}_k^-`$` makes `$S_k$` depend on `$z_k$`, so `$\mathcal{L}(\theta)$ acts as a Gaussian innovation pseudo-likelihood surrogate rather than a strictly normalized conditional density. We have not quantified the normalization discrepancy, and minimizing NLL does not guarantee monotonic reduction of state RMSE in every scenario.
-4. **Shared-Actor Evaluation in Online M4**:
-   In the Lorenz M4 evaluation, a single actor receives the mean gradient across $`N = 100`$ trajectories. Because trajectories share learned actor parameters, the nominal $`\chi^2_{3M}/M`$ NEES/NIS reference bands are reported as diagnostic indicators rather than exact independent-trial tests.
-5. **Detached Closed-Loop Navigation Feedback & Synthetic Initialization**:
-   In `NeuralGINSFilter`, error-state feedback $`\delta x`$ is converted to NumPy and detached from autograd after each GNSS update, so gradients flow through covariance propagation and innovation likelihood within each window rather than through nonlinear strapdown mechanization. In the synthetic GNSS/INS benchmark, the initial state is initialized at the true position, velocity, and attitude with prior covariance $`P_0`$ (known-state initialization), whereas `D4` uses causal zero-truth coarse alignment.
-6. **Navigation Classical Baseline Ports, Prior-Scaling Asymmetry & Outage Gating**:
-   In the 21-state GNSS/INS benchmarks, `NeuralGINSFilter` defaults (`init_q_scale=None`) use physically scaled 7-block prior variances (`q_block_var`) and a single-endpoint lumped $`Q\,\Delta t`$ segment propagation across multi-second outages, whereas the classical navigation baseline ports (`NavVBAKF(rho=0.98, tau=3.0)`, `NavPICDAKF` with grouped threshold-triggered coordinate descent, and `NavSHAKF(forgetting=0.98)`) are initialized with isotropic `q0=1e-5` (`NavVBAKF` keeps $`Q`$ fixed while adapting $`R_k`$). Their higher errors on D2/D3 (28–185 m) therefore reflect both long-outage drift and untuned, isotropic-prior port configurations rather than domain-tuned navigation implementations. During extended outages (e.g., 56 s in D3), receiver uncertainty gating (`5 m` threshold) rejects degraded post-outage fixes for ~20 s after signal recapture.
-7. **Scope**:
-   This repository is an independent research-oriented open-source implementation and benchmark suite. It cites only publicly published, DOI-verified foundational literature in Kalman filtering, variational Bayesian adaptation, exploratory coordinate-descent MLE, and neural-aided state estimation.
+**Known-noise references.** Oracle IEKF and UKF receive the true noise covariances. The IEKF uses a state-dependent transition evaluated at the current estimate, and the UKF approximates propagation with sigma points. Neither defines a theoretical optimum for this nonlinear problem. The generator uses a matrix exponential, while the filters approximate the transition with a fifth-order Taylor expansion. A small ARMSE advantage over IEKF cannot establish optimal filtering or exact covariance identification.
+
+**Objective and identification.** In M2–M4 the actor reads $`z_k`$ before scoring its innovation. Consequently $`S_k`$ depends on the observation being scored. M1 uses the entire sequence. The Gaussian innovation objective is a pseudo-likelihood whose normalization error has not been quantified. Reducing this objective need not reduce state RMSE. Diagonal ALE also leaves cross-covariances untested.
+
+**Information available per update.** Pooled M4 ($`B=100`$) learns from 100 trajectories at once. This shared actor couples the trajectories, so nominal independent-trial NEES/NIS bands are diagnostic. Single-stream M4 ($`B=1`$) learns from each stream alone. The matched $`N=10`$ IEKF and PSCDAKF rows use exactly those ten trajectories per seed. Comparing these results directly with the 100-trajectory rows changes both the information budget and the evaluation sample. Inference uses 30 paired seeds. The ±0.5% band describes point estimates and provides no formal equivalence test.
+
+## Numerical stability and persistence
+
+**Failure isolation.** The default [Kalman update](../src/akf/filters/kalman.py) masks invalid innovation covariances per trajectory. Valid rows keep their forward results while the failed row receives non-finite outputs. A non-finite pooled loss can still stop optimization for the entire run. Row isolation therefore cannot guarantee successful training.
+
+**Changing noise and changing starts are distinct tests.** Both M4 variants completed the 25-cell true-noise grid. The worst LogDiag+Adam cell still reached 10.18× the IEKF ARMSE. The diagonal parameterization restricts the learned covariance structure, and the variants also differ in optimizer and covariance update. This comparison cannot isolate the effect of any one change. In the architecture ablation, zero-hidden-layer Cholesky+SGD failed on three of five seeds.
+
+Holding true noise fixed and varying initial covariances produced a different failure pattern. Cholesky+SGD failed on all five seeds in six cells, leaving **95/125** runs for its 1.4596× mean ratio. This conditional summary omits the hardest starts. Reusing five seeds across 25 starts also means the 125 runs are dependent.
+
+**Transient attainment.** With LogDiag+Adam, 104/125 runs attained 100 consecutive steps with both diagonal ALE values at most 0.10. Only 46/125 satisfied the final 100 steps, and 16/125 had no later violation after first attainment. Adam continues adapting. Even uninterrupted satisfaction through step 2,000 leaves behavior beyond the observation horizon unknown.
+
+## Navigation scope and controls
+
+**One trajectory per dataset.** Synthetic, D2 and D3 each supply one deterministic run per method and setting. Samples along the route are temporally dependent. These comparisons provide neither between-route uncertainty nor population-level significance. On D2 the difference between tuned PICDAKF and KF(Ref) is under a millimetre of 3D RMSE. Recorded runtimes also depend on the machine and load.
+
+**Validation and test share motion equations.** The 66-candidate search used only a synthetic validation trajectory (seed 101, 150 s). The synthetic test (seed 42, 120 s) has different noise and a different outage schedule, but uses the same vehicle motion model. The synthetic generator initializes position, velocity and attitude from truth with a nonzero prior covariance. Generalization to unfamiliar motion and initial alignment errors remains untested by this split. D2/D3 were excluded from tuning. The selected parameters are conditional on the tested grids, and legacy isotropic ports differ in both priors and settings.
+
+**Noise controls.** `KF(Mis-100x)` preserves the process-to-measurement noise ratio. Exact gain invariance requires a correspondingly scaled prior. Here $`P_0`$ remains fixed, so transient differences can affect the trajectory. `KF(Mis-Asym)` changes relative weighting while retaining physical structure (`q_scale=100`, `r_scale=0.01`). The legacy `KF(Mis-I)` strawman uses $`Q_d=I_{21}`$ across states with different units and $`R=I_3`$. Its errors provide little evidence about realistic calibration errors.
+
+**Closed-loop feedback and outages.** Neural covariance gradients span a window of GNSS updates. The navigation correction is detached before strapdown mechanization, so gradients do not traverse the full nonlinear feedback loop. A single process-noise contribution per accepted GNSS interval approximates noise accumulation across long gaps.
+
+**Receiver gate sensitivity.** On D3, disabling the default 5 m gate improved full-route RMSE for all six methods in the [gate sweep](../results/metrics/gins_d3_gate_ablation.csv). The 5 m adaptive leader, M4 (21d), and tuned PICDAKF both round to 3.73 m ungated. The 2 m gate gave SHAKF its lowest error. Selecting a threshold from these results would reuse test data. A deployment rule needs independent evaluation across receiver conditions.
