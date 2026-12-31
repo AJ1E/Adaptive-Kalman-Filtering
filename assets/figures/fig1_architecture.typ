@@ -5,14 +5,20 @@
 #set page(width: 196mm, height: auto, margin: 4mm, fill: white)
 #set text(font: ("DejaVu Sans", "Arial"), size: 8pt, fill: rgb("#1E293B"))
 
-#let c-blue = rgb("#09699E")
-#let c-blue-bg = rgb("#EAF2F8")
+#let c-blue = rgb("#1D4ED8")
+#let c-blue-bg = rgb("#EFF6FF")
 #let c-teal = rgb("#0F766E")
 #let c-teal-bg = rgb("#E6F4F1")
+#let c-emerald = rgb("#059669")
+#let c-emerald-bg = rgb("#ECFDF5")
+#let c-amber = rgb("#D97706")
+#let c-amber-bg = rgb("#FFFBEB")
+#let c-crimson = rgb("#DC2626")
+#let c-crimson-bg = rgb("#FEF2F2")
 #let c-orange = rgb("#C85A17")
 #let c-orange-bg = rgb("#FDF2E9")
-#let c-purple = rgb("#6D28D9")
-#let c-purple-bg = rgb("#F3E8FF")
+#let c-purple = rgb("#7C3AED")
+#let c-purple-bg = rgb("#F5F3FF")
 #let c-slate = rgb("#475569")
 #let c-slate-bg = rgb("#F8FAFC")
 #let c-border = rgb("#CBD5E1")
@@ -29,10 +35,10 @@
   inset: (x: 5pt, y: 4.5pt),
 )[
   #align(center + horizon)[
-    #text(weight: "bold", size: 7.9pt, fill: rgb("#0F172A"))[#title]
+    #text(weight: "bold", size: 8.2pt, fill: rgb("#0F172A"))[#title]
     #if sub != none [
       #linebreak()
-      #text(size: 7.1pt, fill: c-slate)[#sub]
+      #text(size: 7.5pt, fill: c-slate)[#sub]
     ]
   ]
 ]
@@ -140,7 +146,7 @@
       #v(3pt)
       #arrow-d(len: 10pt, color: c-purple, dashed: true)
       #v(3pt)
-      #node("TBPTT Gradient Update", $theta <- "Opt"(theta, nabla_theta cal(L))$ + [ (no $x_k$)], accent: c-purple, bg: c-purple-bg)
+      #node("TBPTT Gradient Update", [$theta <- "Opt"(theta, nabla_theta cal(L))$ (no $x_k$)], accent: c-purple, bg: c-purple-bg)
     ]
   ],
 )
@@ -172,13 +178,13 @@
     columns: (1fr, 1fr, 1fr, 1fr),
     gutter: 6pt,
     node("M1 · Offline Seq", $z_(1:T) -> (Q, R) "  (1 upd/ep)"$, accent: c-purple, bg: c-purple-bg),
-    node("M2 · Offline Step", $z_k -> (Q_k, R_k) "  (" w = T ")"$, accent: c-blue, bg: c-blue-bg),
-    node("M3 · Offline Window", $z_k -> (Q_k, R_k) "  (" w < T ")"$, accent: c-teal, bg: c-teal-bg),
-    node("M4 · Online Stream", $"1-pass causal  (" w = 5 ")"$, accent: c-orange, bg: c-orange-bg),
+    node("M2 · Offline Step", $z_k -> (Q_k, R_k) "  (" w = T ")"$, accent: c-emerald, bg: c-emerald-bg),
+    node("M3 · Offline Window", $z_k -> (Q_k, R_k) "  (" w < T ")"$, accent: c-amber, bg: c-amber-bg),
+    node("M4 · Online Stream", $"1-pass causal  (" w = 5 ")"$, accent: c-crimson, bg: c-crimson-bg),
   )
   #v(3.5pt)
   #align(center)[
-    #text(size: 7.1pt, fill: c-slate)[
+    #text(size: 7.5pt, fill: c-slate)[
       *SPD Parameterizations:* Full Cholesky ($L L^top$ with Softplus diagonal) or bounded log-diagonal ($exp(L_max tanh(u slash L_max))$).
       *Systems:* 3D chaotic Lorenz-63 ($n=m=3$) & 21-state loosely-coupled GNSS/INS ESKF ($n=21, m=3$).
     ]

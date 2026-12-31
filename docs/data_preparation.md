@@ -2,15 +2,18 @@
 
 ## 1. Experiment 1: 3D Chaotic Lorenz Attractor (Self-Contained)
 
-All Lorenz datasets are generated deterministically on the fly by `akf.systems.lorenz.generate_lorenz_dataset` using state-dependent matrix-exponential propagation $`\exp(A(x_{k-1})\Delta t)`$ with $`\Delta t = 0.02`$, $`x_0 = (1, 1, 1)^\top`$, $`P_0 = 100 I_3`$, and fixed seeds `{42, 1024, 2025, 3407, 7777}`. No external download is required.
+All Lorenz datasets are generated deterministically on the fly by `akf.systems.lorenz.generate_lorenz_dataset` using state-dependent matrix-exponential propagation $`\exp(A(x_{k-1})\Delta t)`$ with $`\Delta t = 0.02`$, $`x_0 = (1, 1, 1)^\top`$, $`P_0 = 100 I_3`$. Two disjoint seed sets are used: the 5 historical pilot seeds `{42, 1024, 2025, 3407, 7777}` and the 30 confirmatory seeds `101–130` (with offline dataset offset `+10000` and actor initialization offset `+20000` in [multiseed_30.yaml](../configs/lorenz/multiseed_30.yaml)). No external download is required.
 
 ## 2. Experiment 2A: Synthetic 21-State GNSS/INS (Self-Contained)
 
-`akf.systems.navigation.generate_synthetic_gins_dataset` generates a 50 Hz IMU + 1 Hz GNSS ground-vehicle trajectory (120 s duration, smooth curved dynamics, realistic MEMS IMU biases/random walks, and a configurable 20 s GNSS outage from 50 s to 70 s) using the exact same column format as public i2Nav-WHU datasets. Run directly:
+`akf.systems.navigation.generate_synthetic_gins_dataset` generates 50 Hz IMU + 1 Hz GNSS ground-vehicle trajectories with smooth curved dynamics, realistic MEMS IMU biases/random walks, and a configurable GNSS outage using the exact same column format as public i2Nav-WHU datasets. Two independent splits are used:
+- **Test trajectory** (`seed=42`, `120 s` duration, `20 s` GNSS outage from `50–70 s`): run directly via:
 
 ```bash
 python experiments/navigation/run_synthetic_gins.py
 ```
+
+- **Validation trajectory** (`seed=101`, `150 s` duration, `25 s` GNSS outage from `60–85 s`): independent trajectory used solely by `experiments/navigation/tune_nav_baselines.py` to freeze classical baseline hyperparameters in [tuned_baselines.yaml](../configs/navigation/tuned_baselines.yaml).
 
 ## 3. Experiment 2B: Public i2Nav-WHU Vehicle GNSS/INS Datasets
 

@@ -5,7 +5,15 @@ from __future__ import annotations
 import pytest
 import torch
 
-from akf.filters.classical_lorenz import run_cd_mle_akf, run_shakf, run_vbakf, run_vbrakf
+from akf.filters.classical_lorenz import (
+    _CD_COST_PENALTY,
+    _cd_cost_term,
+    run_cd_mle_akf,
+    run_shakf,
+    run_vbakf,
+    run_vbrakf,
+)
+from akf.models.actor import CovarianceActor
 from akf.systems.lorenz import (
     generate_lorenz_dataset,
     lorenz_F_expm,
@@ -16,6 +24,7 @@ from akf.systems.lorenz import (
     run_oracle_ukf,
     split_offline_dataset,
 )
+from akf.training.trainer import NeuralAKFTrainer, TrainingConfig
 
 
 def test_lorenz_taylor5_matches_expm_and_full_jacobian() -> None:
@@ -112,3 +121,152 @@ def test_shakf_vbakf_vbrakf_run_cleanly() -> None:
         if fn is run_shakf:
             # Verify R_est is NOT trapped at 1e-8 floor (ALE_R << 8.0)
             assert float(res.ale_R_seq[-1]) < 2.0
+
+
+
+@pytest.mark.parametrize("init_q_scale,init_r_scale", [(0.01, 100.0), (100.0, 0.01)])
+def test_baselines_honor_initial_covariance_scales(
+    init_q_scale: float, init_r_scale: float
+) -> None:
+    data = generate_lorenz_dataset(num_traj=2, seq_len=2, q2=1.0, r2=1.0, seed=42)
+    dyn = make_lorenz_dynamics_fn(detach_state=True)
+    F1, _ = dyn(data["x0"].unsqueeze(0), 1)
+    x_pred1 = torch.bmm(F1, data["x0"].view(1, 3, 1)).squeeze(-1)
+    data["z_obs"][:, 0, :] = x_pred1.expand_as(data["z_obs"][:, 0, :])
+    eye = torch.eye(3, dtype=torch.float64)
+    common = {
+        "z_obs": data["z_obs"],
+        "x_true": data["x_true"],
+        "x0": data["x0"],
+        "P0": data["P0"],
+        "dynamics_fn": dyn,
+        "Q_true": data["Q_true"],
+        "R_true": data["R_true"],
+        "init_q_scale": init_q_scale,
+        "init_r_scale": init_r_scale,
+    }
+
+    shakf = run_shakf(**common)
+    assert not shakf.nan_detected
+    assert torch.allclose(shakf.Q_hist[0, 0], eye * init_q_scale, atol=1e-12)
+    assert torch.allclose(shakf.R_hist[0, 0], eye * init_r_scale, atol=1e-12)
+
+    base_pred_cov = F1[0] @ data["P0"] @ F1[0].T
+    base_pred_cov = 0.5 * (base_pred_cov + base_pred_cov.transpose(-1, -2))
+    for fn in (run_vbakf, run_vbrakf):
+        res = fn(**common, num_vb_iters=0)
+        assert not res.nan_detected
+        implied_q = res.P_post[0, 0] - base_pred_cov
+        assert torch.allclose(implied_q, eye * init_q_scale, atol=1e-10)
+        assert torch.allclose(res.R_hist[0, 0], eye * init_r_scale, atol=1e-10)
+
+    for variant in ("PSCDAKF", "PICDAKF"):
+        res = run_cd_mle_akf(variant, window_size=3, num_cd_cycles=1, **common)
+        assert not res.nan_detected
+        assert torch.allclose(res.Q_hist[0, 0], eye * init_q_scale, atol=1e-10)
+        assert torch.allclose(res.R_hist[0, 0], eye * init_r_scale, atol=1e-10)
+
+
+def test_cd_cost_term_penalizes_indefinite_innovation_covariance() -> None:
+    innov = torch.ones((2, 3), dtype=torch.float64)
+    S = torch.stack(
+        [
+            torch.diag(torch.tensor([-1.0, -1.0, 1.0], dtype=torch.float64)),
+            torch.eye(3, dtype=torch.float64),
+        ]
+    )
+    # det(diag(-1, -1, 1)) = +1 > 0 yet the matrix is indefinite and must be rejected.
+    assert float(torch.linalg.det(S[0])) > 0.0
+    terms = _cd_cost_term(innov, S, cholesky_ok=False)
+    assert terms[0].item() == _CD_COST_PENALTY
+    assert torch.isfinite(terms[1]).item()
+    assert terms[1].item() < _CD_COST_PENALTY
+
+
+@pytest.mark.parametrize("seed", [42, 2025])
+def test_multi_seed_m4_pipeline_bitwise_deterministic(seed: int) -> None:
+    dyn = make_lorenz_dynamics_fn(detach_state=True)
+
+    def _run() -> dict[str, torch.Tensor]:
+        data = generate_lorenz_dataset(num_traj=2, seq_len=10, q2=1.0, r2=1.0, seed=seed)
+        torch.manual_seed(seed)
+        actor = CovarianceActor(
+            obs_dim=3,
+            state_dim=3,
+            mode="M4",
+            hidden_dims=(8, 8),
+            parameterization="cholesky",
+            init_scheme="scaled_cov",
+            backbone_gain=0.01,
+            head_std=1e-3,
+            init_q_scale=0.25,
+            init_r_scale=0.25,
+            eps=0.0,
+        ).double()
+        trainer = NeuralAKFTrainer(
+            actor,
+            TrainingConfig(
+                mode="M4",
+                epochs=1,
+                lr=0.01,
+                window_size=4,
+                optimizer="sgd",
+                loss_reduction="sum",
+                joseph=True,
+                symmetrize=True,
+            ),
+        )
+        res = trainer.run_online_m4(data["z_obs"], data["x0"], data["P0"], dyn)
+        assert res.online_eval is not None
+        ev = res.online_eval
+        return {
+            "z_obs": data["z_obs"],
+            "x_true": data["x_true"],
+            "x_post": ev.x_post,
+            "P_post": ev.P_post,
+            "Q_hist": ev.Q_hist,
+            "R_hist": ev.R_hist,
+            "r_hist": ev.r_hist,
+        }
+
+    first = _run()
+    second = _run()
+    for key, value in first.items():
+        assert torch.equal(value, second[key]), f"Non-deterministic output in {key!r}"
+
+
+def test_offline_training_flags_nonfinite_validation_as_no_checkpoint() -> None:
+    data = generate_lorenz_dataset(num_traj=4, seq_len=12, q2=1.0, r2=1.0, seed=42)
+    dyn = make_lorenz_dynamics_fn(detach_state=True)
+    z_val = data["z_obs"][:2].clone()
+    z_val[:, 0, 0] = float("nan")
+
+    actor = CovarianceActor(
+        mode="M2",
+        obs_dim=3,
+        state_dim=3,
+        hidden_dims=(8,),
+        parameterization="cholesky",
+        init_q_scale=1.0,
+        init_r_scale=1.0,
+    ).double()
+    trainer = NeuralAKFTrainer(
+        actor,
+        TrainingConfig(
+            mode="M2",
+            epochs=2,
+            lr=1e-3,
+            optimizer="sgd",
+            eval_every=1,
+            fail_on_invalid=False,
+        ),
+    )
+    res = trainer.train(
+        data["z_obs"][2:],
+        data["x0"],
+        data["P0"],
+        dyn,
+        z_val=z_val,
+    )
+    assert res.best_val_epoch is None
+    assert res.best_val_state_dict is None

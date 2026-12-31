@@ -1382,7 +1382,7 @@
     "n_failed": 0,
     "armse_mean": 0.04925049901700356,
     "armse_std": 6.173322492266572e-05,
-    "ale_q_mean": NaN,
+    "ale_q_mean": null,
     "ale_r_mean": 1.6610595787508842
   },
   {
@@ -1393,7 +1393,7 @@
     "n_failed": 0,
     "armse_mean": 0.0542229162692204,
     "armse_std": 5.2476942729689096e-05,
-    "ale_q_mean": NaN,
+    "ale_q_mean": null,
     "ale_r_mean": 1.6663527984631095
   },
   {
@@ -1404,7 +1404,7 @@
     "n_failed": 0,
     "armse_mean": 0.08432039683821159,
     "armse_std": 0.00015943531872144416,
-    "ale_q_mean": NaN,
+    "ale_q_mean": null,
     "ale_r_mean": 1.7128784605179548
   },
   {
@@ -1415,7 +1415,7 @@
     "n_failed": 0,
     "armse_mean": 0.1918266922560726,
     "armse_std": 0.00020314793561125225,
-    "ale_q_mean": NaN,
+    "ale_q_mean": null,
     "ale_r_mean": 1.9249449510198353
   },
   {
@@ -1426,7 +1426,7 @@
     "n_failed": 0,
     "armse_mean": 0.6585217232678303,
     "armse_std": 0.2937822635786459,
-    "ale_q_mean": NaN,
+    "ale_q_mean": null,
     "ale_r_mean": 2.111199976520789
   },
   {
@@ -1437,7 +1437,7 @@
     "n_failed": 0,
     "armse_mean": 0.15394425462284853,
     "armse_std": 0.00019922218482266014,
-    "ale_q_mean": NaN,
+    "ale_q_mean": null,
     "ale_r_mean": 0.6699118983994634
   },
   {
@@ -1448,7 +1448,7 @@
     "n_failed": 0,
     "armse_mean": 0.15581132593668498,
     "armse_std": 0.00019361170018949376,
-    "ale_q_mean": NaN,
+    "ale_q_mean": null,
     "ale_r_mean": 0.6749853715741417
   },
   {
@@ -1459,7 +1459,7 @@
     "n_failed": 0,
     "armse_mean": 0.17120237559707271,
     "armse_std": 0.00017158944222868302,
-    "ale_q_mean": NaN,
+    "ale_q_mean": null,
     "ale_r_mean": 0.7197481255328554
   },
   {
@@ -1470,7 +1470,7 @@
     "n_failed": 0,
     "armse_mean": 0.24930310866005945,
     "armse_std": 0.00020451806284025917,
-    "ale_q_mean": NaN,
+    "ale_q_mean": null,
     "ale_r_mean": 0.9267147577457739
   },
   {
@@ -1481,7 +1481,7 @@
     "n_failed": 0,
     "armse_mean": 0.6958633379517195,
     "armse_std": 0.28116288788816896,
-    "ale_q_mean": NaN,
+    "ale_q_mean": null,
     "ale_r_mean": 1.111756866248523
   },
   {
@@ -1492,7 +1492,7 @@
     "n_failed": 0,
     "armse_mean": 0.48796659428398037,
     "armse_std": 0.0006916679989896683,
-    "ale_q_mean": NaN,
+    "ale_q_mean": null,
     "ale_r_mean": 0.25840126743450736
   },
   {
@@ -1503,7 +1503,7 @@
     "n_failed": 0,
     "armse_mean": 0.48864511969040614,
     "armse_std": 0.0006862095307843036,
-    "ale_q_mean": NaN,
+    "ale_q_mean": null,
     "ale_r_mean": 0.25483900176754065
   },
   {
@@ -1514,7 +1514,7 @@
     "n_failed": 0,
     "armse_mean": 0.49477898126717906,
     "armse_std": 0.0006571305763514474,
-    "ale_q_mean": NaN,
+    "ale_q_mean": null,
     "ale_r_mean": 0.2225759983615717
   },
   {
@@ -1525,7 +1525,7 @@
     "n_failed": 0,
     "armse_mean": 0.5374995192558181,
     "armse_std": 0.0006503373174082201,
-    "ale_q_mean": NaN,
+    "ale_q_mean": null,
     "ale_r_mean": 0.0569309943191344
   },
   {
@@ -1536,7 +1536,7 @@
     "n_failed": 0,
     "armse_mean": 0.918585829585824,
     "armse_std": 0.23029098030030792,
-    "ale_q_mean": NaN,
+    "ale_q_mean": null,
     "ale_r_mean": 0.11647752969559488
   },
   {
@@ -1547,7 +1547,7 @@
     "n_failed": 0,
     "armse_mean": 1.5891941648589483,
     "armse_std": 0.002740226438226786,
-    "ale_q_mean": NaN,
+    "ale_q_mean": null,
     "ale_r_mean": 1.019771616269495
   },
   {
@@ -1558,7 +1558,7 @@
     "n_failed": 0,
     "armse_mean": 1.5895942092589963,
     "armse_std": 0.0027622324247173076,
-    "ale_q_mean": NaN,
+    "ale_q_mean": null,
     "ale_r_mean": 1.0192381044470933
   },
   {
@@ -1569,7 +1569,7 @@
     "n_failed": 0,
     "armse_mean": 1.5928600872142213,
     "armse_std": 0.0026011468711133762,
-    "ale_q_mean": NaN,
+    "ale_q_mean": null,
     "ale_r_mean": 1.0139535194157703
   },
   {
@@ -1580,7 +1580,7 @@
     "n_failed": 0,
     "armse_mean": 1.6196853349671436,
     "armse_std": 0.002018177581326836,
-    "ale_q_mean": NaN,
+    "ale_q_mean": null,
     "ale_r_mean": 0.9803162877893612
   },
   {
@@ -1591,7 +1591,7 @@
     "n_failed": 0,
     "armse_mean": 1.9192869228482035,
     "armse_std": 0.12299766778974519,
-    "ale_q_mean": NaN,
+    "ale_q_mean": null,
     "ale_r_mean": 0.8655972993448128
   },
   {
@@ -1602,7 +1602,7 @@
     "n_failed": 0,
     "armse_mean": 5.278689722412795,
     "armse_std": 0.015104700777666097,
-    "ale_q_mean": NaN,
+    "ale_q_mean": null,
     "ale_r_mean": 1.902057027537106
   },
   {
@@ -1613,7 +1613,7 @@
     "n_failed": 0,
     "armse_mean": 5.278663822038018,
     "armse_std": 0.01558800056675944,
-    "ale_q_mean": NaN,
+    "ale_q_mean": null,
     "ale_r_mean": 1.901911668296994
   },
   {
@@ -1624,7 +1624,7 @@
     "n_failed": 0,
     "armse_mean": 5.277140378326181,
     "armse_std": 0.01685372373791294,
-    "ale_q_mean": NaN,
+    "ale_q_mean": null,
     "ale_r_mean": 1.8998313827729851
   },
   {
@@ -1635,7 +1635,7 @@
     "n_failed": 0,
     "armse_mean": 5.263303302988604,
     "armse_std": 0.019066239956834385,
-    "ale_q_mean": NaN,
+    "ale_q_mean": null,
     "ale_r_mean": 1.8783097360731713
   },
   {
@@ -1646,7 +1646,7 @@
     "n_failed": 0,
     "armse_mean": 5.5964599169914475,
     "armse_std": 0.09194716042294465,
-    "ale_q_mean": NaN,
+    "ale_q_mean": null,
     "ale_r_mean": 1.2402667519958068
   }
 ]

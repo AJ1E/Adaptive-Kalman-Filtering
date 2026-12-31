@@ -11,7 +11,7 @@ z_k &= H_k x_k + v_k, \qquad\qquad\;\; v_k \sim \mathcal{N}(0, R_k),
 \end{aligned}
 $$
 
-where $`x_k \in \mathbb{R}^n`$ is the latent state and $`z_k \in \mathbb{R}^m`$ is the noisy observation. Given a lightweight neural covariance estimator $`\mathcal{F}_\theta : z_k \mapsto (Q_k, R_k)`$` (or `$`z_{1:T} \mapsto (Q, R)`$` in M1) parameterized by weights `$\theta$`, the filter propagates state estimates and error covariances via the Kalman recursion using the linearized transition matrix `$`F_k \triangleq \Phi(\hat{x}_{k-1}^+)`$:
+where $`x_k \in \mathbb{R}^n`$ is the latent state and $`z_k \in \mathbb{R}^m`$ is the noisy observation. Given a lightweight neural covariance estimator $`\mathcal{F}_\theta : z_k \mapsto (Q_k, R_k)`$ (or $`z_{1:T} \mapsto (Q, R)`$ in M1) parameterized by weights $`\theta`$, the filter propagates state estimates and error covariances via the Kalman recursion using the linearized transition matrix $`F_k \triangleq \Phi(\hat{x}_{k-1}^+)`$:
 
 $$
 \begin{aligned}
@@ -59,7 +59,7 @@ $$
 | **M1** | Offline Sequence | Full sequence $`z_{1:T} \in \mathbb{R}^{Tm}`$ | Full sequence $`T`$ | $`1`$ / epoch | Never |
 | **M2** | Offline Step | Step observation $`z_k \in \mathbb{R}^{m}`$ | Full sequence $`T`$ | $`1`$ / epoch | Never |
 | **M3** | Offline Windowed | Step observation $`z_k \in \mathbb{R}^{m}`$ | TBPTT window $`w`$ | $`\lceil T / w \rceil`$ / epoch | Never |
-| **M4** | Online Sliding Window | Step observation $`z_k \in \mathbb{R}^{m}`$ | Sliding window $`w`$ (1 pass) | $`\lceil T / w \rceil`$ / pass | Never |
+| **M4** | Online Non-overlapping Window | Step observation $`z_k \in \mathbb{R}^{m}`$ | Successive non-overlapping windows of length $`w`$ (1 pass) | $`\lceil T / w \rceil`$ / pass | Never |
 
 In M3 and M4, $`(\hat{x}_k^+, P_k^+)`$ are detached at window boundaries (truncated backpropagation through time) so computational cost remains $`O(w)`$ per update while preserving state continuity across windows. Offline checkpoint selection (`best_val`) uses **only unsupervised validation NLL**, never test data or ground truth.
 

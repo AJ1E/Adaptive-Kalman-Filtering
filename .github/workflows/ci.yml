@@ -2,16 +2,21 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "refine/**"]
   pull_request:
     branches: [main]
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -37,11 +42,17 @@ jobs:
       - name: Lint with ruff
         run: ruff check src tests experiments examples scripts
 
-      - name: Run unit and numerical test suite
+      - name: Run unit, numerical, and statistical test suite
         run: pytest -v
 
-      - name: Run Quick Start CPU smoke test
+      - name: Level 1 Quick Start CPU smoke test
         run: python examples/quickstart_lorenz.py --num-traj 10 --seq-len 80 --save-plot outputs/ci_quickstart.png
 
+      - name: Level 2 Synthetic 21-state GNSS/INS smoke test
+        run: python experiments/navigation/run_synthetic_gins.py --duration 30 --out-dir outputs/ci_nav
+
+      - name: Verify metrics schema, summary recomputation, figures, and Markdown links
+        run: python scripts/verify_reproducibility.py --repo-root .
+
       - name: Verify standalone figure generation from metrics
-        run: python scripts/generate_figures.py --metrics-dir results/metrics --out-dir outputs/ci_figures --expect-count 7
+        run: python scripts/generate_figures.py --metrics-dir results/metrics --out-dir outputs/ci_figures --expect-count 9

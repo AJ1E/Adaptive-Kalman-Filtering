@@ -1,0 +1,75 @@
+schema_version: 1
+description: Frozen classical navigation baseline hyper-parameters selected by a leak-free
+  grid search on an independent synthetic validation trajectory (experiments/navigation/tune_nav_baselines.py).
+  Neither the synthetic test split (seed 42 / 120 s / outage 50-70 s) nor the i2Nav-WHU
+  D2/D3 datasets are used for tuning.
+selection_metric: pos_3d
+tie_breaker: outage_pos_3d
+validation:
+  seed: 101
+  duration_s: 150.0
+  imu_hz: 50.0
+  gnss_hz: 1.0
+  outage_window:
+  - 60.0
+  - 85.0
+  gnss_pos_std_m:
+  - 0.45
+  - 0.45
+  - 0.7
+  output_interval: 0.5
+  outage_min_gap_s: 5.0
+  recovery_sec: 20.0
+baselines:
+  VBAKF:
+    q_mult: 10.0
+    rho: 0.98
+    tau: 5.0
+    r0: 0.25
+    n_iter: 5
+    candidate_id: VBAKF-15
+  PICDAKF:
+    q_mult: 0.1
+    interval: 5
+    ecdm_schedule: grouped_backtrack
+    r0: 0.25
+    candidate_id: PICDAKF-01
+  SHAKF:
+    q_mult: 10.0
+    forgetting: 0.98
+    r0: 0.25
+    candidate_id: SHAKF-15
+  IAKF:
+    q_mult: 10.0
+    window: 40
+    r0: 0.05
+    candidate_id: IAKF-16
+selection_metrics:
+  VBAKF:
+    candidate_id: VBAKF-15
+    n_candidates: 18
+    pos_3d: 0.6332923684897968
+    outage_pos_3d: 0.8764732287760203
+    recovery_pos_3d: 0.6454303841103701
+    peak_pos_3d: 1.7318976778405555
+  PICDAKF:
+    candidate_id: PICDAKF-01
+    n_candidates: 12
+    pos_3d: 0.6287634536913408
+    outage_pos_3d: 0.9037074466675463
+    recovery_pos_3d: 0.6518963020228913
+    peak_pos_3d: 1.9278071592561665
+  SHAKF:
+    candidate_id: SHAKF-15
+    n_candidates: 18
+    pos_3d: 9.40473519620776
+    outage_pos_3d: 22.057099738606436
+    recovery_pos_3d: 1.3384484166070998
+    peak_pos_3d: 45.584574916918875
+  IAKF:
+    candidate_id: IAKF-16
+    n_candidates: 18
+    pos_3d: 202.92260823561753
+    outage_pos_3d: 126.86840035016432
+    recovery_pos_3d: 435.00893887940316
+    peak_pos_3d: 904.9733263944909

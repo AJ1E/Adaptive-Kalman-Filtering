@@ -33,29 +33,156 @@ from akf import (
 )
 from akf.filters.classical_lorenz import run_cd_mle_akf, run_shakf, run_vbakf, run_vbrakf
 from akf.systems.lorenz import (
-    DEFAULT_SEEDS,
     generate_lorenz_dataset,
     make_lorenz_dynamics_fn,
     run_oracle_iekf,
     run_oracle_ukf,
     split_offline_dataset,
 )
-from akf.utils.io import save_json
+from akf.utils.io import load_yaml, save_json
 from akf.utils.seed import set_seed
 
+CONFIG_DIR = Path(__file__).resolve().parents[2] / "configs" / "lorenz"
+M4_VARIANTS = {
+    "M4 (Cholesky+SGD)": "canonical_cholesky_sgd",
+    "M4 (LogDiag+Adam)": "stabilized_log_diag_adam",
+}
 
-def _run_offline_seed(seed: int, epochs: int) -> Dict[str, Any]:
+
+def load_config(default: str, override: Path | None, *, inherit_unit: bool = False) -> dict:
+    """Overlay YAML sections on the published defaults, before CLI overrides."""
+
+    def merge(base, updates):
+        for key, value in updates.items():
+            if isinstance(value, dict):
+                merge(base.setdefault(key, {}), value)
+            else:
+                base[key] = value
+
+    config = load_yaml(CONFIG_DIR / "unit_noise.yaml") if inherit_unit else {}
+    merge(config, load_yaml(CONFIG_DIR / default))
+    if override is not None:
+        merge(config, load_yaml(override))
+    system = config["system"]
+    if system.get("name", "lorenz") != "lorenz" or system.get("dtype", "float64") != "float64":
+        raise ValueError("Lorenz benchmarks require the lorenz system and float64")
+    return config
+
+
+def make_problem(system, settings, seed):
+    """Use the configured data discretization and the pilot Taylor filter dynamics."""
     torch.set_num_threads(1)
     set_seed(seed)
-    data = generate_lorenz_dataset(num_traj=100, seq_len=100, q2=1.0, r2=1.0, seed=seed, dtype=torch.float64)
-    splits = split_offline_dataset(data, 70, 15, 15)
-    dyn = make_lorenz_dynamics_fn(detach_state=True)
+    dt, order = system.get("dt", 0.02), system.get("taylor_order", 5)
+    data = generate_lorenz_dataset(
+        num_traj=settings["num_traj"],
+        seq_len=settings["seq_len"],
+        q2=system["q2"],
+        r2=system["r2"],
+        seed=seed,
+        dtype=torch.float64,
+        dt=dt,
+        taylor_order=order,
+        discretization=system.get("discretization", "expm"),
+    )
+    return data, make_lorenz_dynamics_fn(dt=dt, order=order, detach_state=True)
 
+
+def run_m4(method, data, dyn, online, actor_seed, *, trace=False, scales=None):
+    """Construct a fresh actor and optimizer for each pooled or independent run."""
+    variant = online[M4_VARIANTS[method]]
+    canonical = variant["parameterization"] == "cholesky"
+    q, r = scales or (variant["init_q_scale"], variant["init_r_scale"])
+    set_seed(actor_seed)
+    actor = CovarianceActor(
+        obs_dim=3,
+        state_dim=3,
+        mode="M4",
+        hidden_dims=online["hidden_dims"],
+        parameterization=variant["parameterization"],
+        init_scheme="scaled_cov" if canonical or scales or (q, r) != (1, 1) else "unit_cov",
+        backbone_gain=0.01 if canonical else 0.1,
+        # Random head weights make the first output observation-dependent.
+        head_std=0.0 if scales else 1e-3,
+        init_q_scale=q,
+        init_r_scale=r,
+        eps=variant.get("eps", 0.0),
+        log_bound=variant.get("log_bound", 12.0),
+    ).double()
+    if scales:
+        with torch.no_grad():
+            initial = actor(data["z_obs"][:, 0])
+            for cov, scale in zip(initial, scales):
+                expected = torch.eye(3, dtype=cov.dtype) * scale
+                torch.testing.assert_close(cov, expected.expand_as(cov), rtol=1e-12, atol=1e-14)
+    config = TrainingConfig(
+        mode="M4",
+        epochs=1,
+        lr=variant["lr"],
+        window_size=online["window_size"],
+        optimizer=variant["optimizer"],
+        loss_reduction="sum",
+        joseph=variant.get("joseph", False),
+        symmetrize=variant.get("symmetrize", False),
+    )
+    return NeuralAKFTrainer(actor, config).run_online_m4(
+        data["z_obs"], data["x0"], data["P0"], dyn, store_innovations=trace
+    )
+
+
+def m4_metrics(result, data):
+    ev = result.online_eval
+    if ev is None or result.nan_detected or ev.nan_detected:
+        raise FloatingPointError("Invalid M4 trajectory")
+    re = compute_rmse_euclidean(ev.x_post, data["x_true"])
+    aq = compute_ale(ev.Q_hist, data["Q_true"])
+    ar = compute_ale(ev.R_hist, data["R_true"])
+    metrics = {
+        "armse_euclidean": compute_armse(re),
+        "armse_component": compute_armse(compute_rmse_component(ev.x_post, data["x_true"])),
+        "median_rmse_euclidean": compute_median_rmse(re),
+        "final_ale_q": float(aq[-1]),
+        "final_ale_r": float(ar[-1]),
+        "elapsed_sec": result.elapsed_sec,
+    }
+    if not np.isfinite(list(metrics.values())).all():
+        raise FloatingPointError("Non-finite M4 metrics")
+    return metrics, re, aq, ar
+
+
+BASELINES = {"SHAKF": run_shakf, "VBAKF": run_vbakf, "VBRAKF": run_vbrakf}
+CD_WINDOWS = {"SCDAKF": 5, "PSCDAKF": 10, "ICDAKF": 5, "PICDAKF": 5}
+
+
+def run_classical(method, data, dyn, **scales):
+    args = (
+        data["z_obs"],
+        data["x_true"],
+        data["x0"],
+        data["P0"],
+        dyn,
+        data["Q_true"],
+        data["R_true"],
+    )
+    if method in CD_WINDOWS:
+        return run_cd_mle_akf(method, *args, window_size=CD_WINDOWS[method], **scales)
+    return BASELINES[method](*args, **scales)
+
+
+def _run_offline_seed(seed: int, config: dict) -> Dict[str, Any]:
+    system, offline = config["system"], config["offline"]
+    data, dyn = make_problem(system, offline, seed + offline.get("seed_offset", 0))
+    splits = split_offline_dataset(data, *offline["split"])
+    if offline["checkpoint_selection"] != "best_val":
+        raise ValueError("Offline evaluation requires best_val checkpoints")
     rows: List[Dict[str, Any]] = []
     curves: Dict[str, Dict[str, List[float]]] = {}
 
     # Oracle baselines on test split
-    for name, fn in [("Oracle IEKF (offline test)", run_oracle_iekf), ("Oracle UKF (offline test)", run_oracle_ukf)]:
+    for name, fn in [
+        ("Oracle IEKF (offline test)", run_oracle_iekf),
+        ("Oracle UKF (offline test)", run_oracle_ukf),
+    ]:
         res = fn(
             splits["test"]["z_obs"],
             splits["test"]["x_true"],
@@ -63,6 +190,8 @@ def _run_offline_seed(seed: int, epochs: int) -> Dict[str, Any]:
             splits["test"]["P0"],
             splits["test"]["Q_true"],
             splits["test"]["R_true"],
+            dt=system["dt"],
+            taylor_order=system["taylor_order"],
         )
         rows.append(
             {
@@ -80,27 +209,27 @@ def _run_offline_seed(seed: int, epochs: int) -> Dict[str, Any]:
         )
 
     # Canonical Cholesky + SGD for M1, M2, M3
-    for mode, win in [("M1", None), ("M2", None), ("M3", 20)]:
-        set_seed(seed)
+    for mode, win in [("M1", None), ("M2", None), ("M3", offline["m3_window_size"])]:
+        set_seed(seed + config.get("actor_seed_offset", 0))
         actor = CovarianceActor(
             obs_dim=3,
             state_dim=3,
             mode=mode,
-            seq_len=100 if mode == "M1" else None,
-            hidden_dims=(32, 32),
-            parameterization="cholesky",
-            init_scheme="unit_cov",
-            backbone_gain=0.01,
-            head_std=1e-3,
-            eps=0.0,
+            seq_len=offline["seq_len"] if mode == "M1" else None,
+            hidden_dims=offline["hidden_dims"],
+            parameterization=offline["parameterization"],
+            init_scheme=offline["init_scheme"],
+            backbone_gain=offline["backbone_gain"],
+            head_std=offline["head_std"],
+            eps=offline["eps"],
         ).double()
         cfg = TrainingConfig(
             mode=mode,
-            epochs=epochs,
-            lr=0.01,
+            epochs=offline["epochs"],
+            lr=offline["lr"],
             window_size=win,
-            optimizer="sgd",
-            loss_reduction="sum",
+            optimizer=offline["optimizer"],
+            loss_reduction=offline["loss_reduction"],
             solver="consistent",
             joseph=False,
             symmetrize=False,
@@ -114,28 +243,46 @@ def _run_offline_seed(seed: int, epochs: int) -> Dict[str, Any]:
             dyn,
             z_val=splits["val"]["z_obs"],
         )
-        if tr.best_val_state_dict is not None:
+        if tr.best_val_state_dict is None or tr.best_val_epoch is None:
+            rows.append(
+                {
+                    "regime": "offline",
+                    "method": f"{mode} (Cholesky+SGD, best_val)",
+                    "seed": seed,
+                    "armse_euclidean": float("nan"),
+                    "armse_component": float("nan"),
+                    "median_rmse_euclidean": float("nan"),
+                    "final_ale_q": float("nan"),
+                    "final_ale_r": float("nan"),
+                    "elapsed_sec": tr.elapsed_sec,
+                    "failed": 1,
+                    "best_val_epoch": tr.best_val_epoch,
+                }
+            )
+        else:
             actor.load_state_dict(tr.best_val_state_dict)
-        ev = trainer.evaluate(splits["test"]["z_obs"], splits["test"]["x0"], splits["test"]["P0"], dyn)
-        re = compute_rmse_euclidean(ev.x_post, splits["test"]["x_true"])
-        rc = compute_rmse_component(ev.x_post, splits["test"]["x_true"])
-        ale_q = compute_ale(ev.Q_hist, splits["test"]["Q_true"])
-        ale_r = compute_ale(ev.R_hist, splits["test"]["R_true"])
-        rows.append(
-            {
-                "regime": "offline",
-                "method": f"{mode} (Cholesky+SGD, best_val)",
-                "seed": seed,
-                "armse_euclidean": compute_armse(re),
-                "armse_component": compute_armse(rc),
-                "median_rmse_euclidean": compute_median_rmse(re),
-                "final_ale_q": float(ale_q[-1]),
-                "final_ale_r": float(ale_r[-1]),
-                "elapsed_sec": tr.elapsed_sec,
-                "failed": int(tr.nan_detected or ev.nan_detected),
-                "best_val_epoch": tr.best_val_epoch,
-            }
-        )
+            ev = trainer.evaluate(
+                splits["test"]["z_obs"], splits["test"]["x0"], splits["test"]["P0"], dyn
+            )
+            re = compute_rmse_euclidean(ev.x_post, splits["test"]["x_true"])
+            rc = compute_rmse_component(ev.x_post, splits["test"]["x_true"])
+            ale_q = compute_ale(ev.Q_hist, splits["test"]["Q_true"])
+            ale_r = compute_ale(ev.R_hist, splits["test"]["R_true"])
+            rows.append(
+                {
+                    "regime": "offline",
+                    "method": f"{mode} (Cholesky+SGD, best_val)",
+                    "seed": seed,
+                    "armse_euclidean": compute_armse(re),
+                    "armse_component": compute_armse(rc),
+                    "median_rmse_euclidean": compute_median_rmse(re),
+                    "final_ale_q": float(ale_q[-1]),
+                    "final_ale_r": float(ale_r[-1]),
+                    "elapsed_sec": tr.elapsed_sec,
+                    "failed": int(tr.nan_detected or ev.nan_detected),
+                    "best_val_epoch": tr.best_val_epoch,
+                }
+            )
         if seed == 42:
             curves[mode] = {
                 "train_nll": tr.train_nll_history,
@@ -145,13 +292,15 @@ def _run_offline_seed(seed: int, epochs: int) -> Dict[str, Any]:
     return {"rows": rows, "curves": curves}
 
 
-def _run_online_seed(seed: int, seq_len: int, num_traj: int) -> Dict[str, Any]:
-    torch.set_num_threads(1)
-    set_seed(seed)
-    data = generate_lorenz_dataset(
-        num_traj=num_traj, seq_len=seq_len, q2=1.0, r2=1.0, seed=seed, dtype=torch.float64
-    )
-    dyn = make_lorenz_dynamics_fn(detach_state=True)
+def _run_online_seed(seed: int, config: dict) -> Dict[str, Any]:
+    data, dyn = make_problem(config["system"], config["online"], seed)
+    return evaluate_online(seed, config, data, dyn, trace=(seed == 42))
+
+
+def evaluate_online(seed, config, data, dyn, *, trace=False):
+    system, online = config["system"], config["online"]
+    num_traj = online["num_traj"]
+    actor_seed = seed + config.get("actor_seed_offset", 0)
     rows: List[Dict[str, Any]] = []
     traces: Dict[str, Any] = {}
 
@@ -163,10 +312,20 @@ def _run_online_seed(seed: int, seq_len: int, num_traj: int) -> Dict[str, Any]:
         data["P0"],
         data["Q_true"],
         data["R_true"],
-        store_innovations=(seed == 42),
+        store_innovations=trace,
+        dt=system["dt"],
+        taylor_order=system["taylor_order"],
     )
     ukf = run_oracle_ukf(
-        data["z_obs"], data["x_true"], data["x0"], data["P0"], data["Q_true"], data["R_true"]
+        data["z_obs"],
+        data["x_true"],
+        data["x0"],
+        data["P0"],
+        data["Q_true"],
+        data["R_true"],
+        propagator="expm",
+        dt=system["dt"],
+        taylor_order=system["taylor_order"],
     )
     for name, res in [("Oracle IEKF", iekf), ("Oracle UKF", ukf)]:
         rows.append(
@@ -184,105 +343,22 @@ def _run_online_seed(seed: int, seq_len: int, num_traj: int) -> Dict[str, Any]:
             }
         )
 
-    # 2. Online M4 Canonical (Cholesky + SGD)
-    set_seed(seed)
-    actor_can = CovarianceActor(
-        obs_dim=3,
-        state_dim=3,
-        mode="M4",
-        hidden_dims=(32, 32),
-        parameterization="cholesky",
-        init_scheme="scaled_cov",
-        backbone_gain=0.01,
-        head_std=1e-3,
-        init_q_scale=0.25,
-        init_r_scale=0.25,
-        eps=0.0,
-    ).double()
-    tr_can = NeuralAKFTrainer(
-        actor_can,
-        TrainingConfig(
-            mode="M4", epochs=1, lr=0.01, window_size=5, optimizer="sgd", loss_reduction="sum"
-        ),
-    ).run_online_m4(data["z_obs"], data["x0"], data["P0"], dyn, store_innovations=(seed == 42))
-    assert tr_can.online_eval is not None
-    re_can = compute_rmse_euclidean(tr_can.online_eval.x_post, data["x_true"])
-    rc_can = compute_rmse_component(tr_can.online_eval.x_post, data["x_true"])
-    ale_q_can = compute_ale(tr_can.online_eval.Q_hist, data["Q_true"])
-    ale_r_can = compute_ale(tr_can.online_eval.R_hist, data["R_true"])
-    rows.append(
-        {
-            "regime": "online",
-            "method": "M4 (Cholesky+SGD)",
-            "seed": seed,
-            "armse_euclidean": compute_armse(re_can),
-            "armse_component": compute_armse(rc_can),
-            "median_rmse_euclidean": compute_median_rmse(re_can),
-            "final_ale_q": float(ale_q_can[-1]),
-            "final_ale_r": float(ale_r_can[-1]),
-            "elapsed_sec": tr_can.elapsed_sec,
-            "failed": int(tr_can.nan_detected),
-        }
-    )
+    # Online M4. Keep only the pilot diagnostics when explicitly requested.
+    m4_traces = {}
+    for name in M4_VARIANTS:
+        try:
+            result = run_m4(name, data, dyn, online, actor_seed, trace=trace)
+            metrics, re, aq, ar = m4_metrics(result, data)
+        except (FloatingPointError, RuntimeError) as exc:
+            metrics = {"failed": 1, "error_type": type(exc).__name__, "armse_euclidean": np.nan}
+        else:
+            metrics["failed"] = 0
+            if trace:
+                m4_traces[name] = (result, re, aq, ar)
+        rows.append({"regime": "online", "method": name, "seed": seed, **metrics})
 
-    # 3. Online M4 Stabilized (log_diag + Adam + Joseph)
-    set_seed(seed)
-    actor_stab = CovarianceActor(
-        obs_dim=3,
-        state_dim=3,
-        mode="M4",
-        hidden_dims=(32, 32),
-        parameterization="log_diag",
-        init_scheme="unit_cov",
-        backbone_gain=0.1,
-        head_std=1e-3,
-        eps=0.0,
-    ).double()
-    tr_stab = NeuralAKFTrainer(
-        actor_stab,
-        TrainingConfig(
-            mode="M4",
-            epochs=1,
-            lr=0.02,
-            window_size=5,
-            optimizer="adam",
-            loss_reduction="sum",
-            joseph=True,
-            symmetrize=True,
-        ),
-    ).run_online_m4(data["z_obs"], data["x0"], data["P0"], dyn, store_innovations=(seed == 42))
-    assert tr_stab.online_eval is not None
-    re_stab = compute_rmse_euclidean(tr_stab.online_eval.x_post, data["x_true"])
-    rc_stab = compute_rmse_component(tr_stab.online_eval.x_post, data["x_true"])
-    ale_q_stab = compute_ale(tr_stab.online_eval.Q_hist, data["Q_true"])
-    ale_r_stab = compute_ale(tr_stab.online_eval.R_hist, data["R_true"])
-    rows.append(
-        {
-            "regime": "online",
-            "method": "M4 (LogDiag+Adam)",
-            "seed": seed,
-            "armse_euclidean": compute_armse(re_stab),
-            "armse_component": compute_armse(rc_stab),
-            "median_rmse_euclidean": compute_median_rmse(re_stab),
-            "final_ale_q": float(ale_q_stab[-1]),
-            "final_ale_r": float(ale_r_stab[-1]),
-            "elapsed_sec": tr_stab.elapsed_sec,
-            "failed": int(tr_stab.nan_detected),
-        }
-    )
-
-    # 4. Classical online adaptive baselines
-    classical_calls = [
-        ("SHAKF", lambda: run_shakf(data["z_obs"], data["x_true"], data["x0"], data["P0"], dyn, data["Q_true"], data["R_true"])),
-        ("VBAKF", lambda: run_vbakf(data["z_obs"], data["x_true"], data["x0"], data["P0"], dyn, data["Q_true"], data["R_true"])),
-        ("VBRAKF", lambda: run_vbrakf(data["z_obs"], data["x_true"], data["x0"], data["P0"], dyn, data["Q_true"], data["R_true"])),
-        ("SCDAKF", lambda: run_cd_mle_akf("SCDAKF", data["z_obs"], data["x_true"], data["x0"], data["P0"], dyn, data["Q_true"], data["R_true"], window_size=5)),
-        ("PSCDAKF", lambda: run_cd_mle_akf("PSCDAKF", data["z_obs"], data["x_true"], data["x0"], data["P0"], dyn, data["Q_true"], data["R_true"], window_size=10)),
-        ("ICDAKF", lambda: run_cd_mle_akf("ICDAKF", data["z_obs"], data["x_true"], data["x0"], data["P0"], dyn, data["Q_true"], data["R_true"], window_size=5)),
-        ("PICDAKF", lambda: run_cd_mle_akf("PICDAKF", data["z_obs"], data["x_true"], data["x0"], data["P0"], dyn, data["Q_true"], data["R_true"], window_size=5)),
-    ]
-    for name, fn in classical_calls:
-        res = fn()
+    for name in (*BASELINES, *CD_WINDOWS):
+        res = run_classical(name, data, dyn)
         rows.append(
             {
                 "regime": "online",
@@ -291,14 +367,20 @@ def _run_online_seed(seed: int, seq_len: int, num_traj: int) -> Dict[str, Any]:
                 "armse_euclidean": res.armse_euclidean,
                 "armse_component": res.armse_component,
                 "median_rmse_euclidean": res.median_rmse_euclidean,
-                "final_ale_q": float(res.ale_Q_seq[-1]) if res.ale_Q_seq is not None else float("nan"),
-                "final_ale_r": float(res.ale_R_seq[-1]) if res.ale_R_seq is not None else float("nan"),
+                "final_ale_q": float(res.ale_Q_seq[-1])
+                if res.ale_Q_seq is not None
+                else float("nan"),
+                "final_ale_r": float(res.ale_R_seq[-1])
+                if res.ale_R_seq is not None
+                else float("nan"),
                 "elapsed_sec": res.elapsed_sec,
                 "failed": int(res.nan_detected),
             }
         )
 
-    if seed == 42:
+    if trace and len(m4_traces) == 2:
+        tr_can, re_can, ale_q_can, ale_r_can = m4_traces["M4 (Cholesky+SGD)"]
+        _, re_stab, ale_q_stab, ale_r_stab = m4_traces["M4 (LogDiag+Adam)"]
         err_m4 = (tr_can.online_eval.x_post - data["x_true"]).numpy()
         P_m4 = tr_can.online_eval.P_post.numpy()
         nees_m4 = compute_nees(err_m4, P_m4).mean(axis=0)
@@ -310,8 +392,12 @@ def _run_online_seed(seed: int, seq_len: int, num_traj: int) -> Dict[str, Any]:
         nees_iekf = compute_nees(err_iekf, iekf.P_post.numpy()).mean(axis=0)
         assert iekf.innov_hist is not None and iekf.S_hist is not None
         nis_iekf = compute_nis(iekf.innov_hist.numpy(), iekf.S_hist.numpy()).mean(axis=0)
-        lags, acf_m4 = innovation_acf(tr_can.online_eval.innov_hist[0, 100:, 0].numpy(), max_lag=25)
-        _, acf_iekf = innovation_acf(iekf.innov_hist[0, 100:, 0].numpy(), max_lag=25)
+        start = 100 if online["seq_len"] > 125 else 0
+        max_lag = min(25, online["seq_len"] - start - 1)
+        lags, acf_m4 = innovation_acf(
+            tr_can.online_eval.innov_hist[0, start:, 0].numpy(), max_lag=max_lag
+        )
+        _, acf_iekf = innovation_acf(iekf.innov_hist[0, start:, 0].numpy(), max_lag=max_lag)
         lo, hi = chi2_consistency_bounds(dim=3, n_runs=num_traj, confidence=0.95)
         traces = {
             "x_true_0": data["x_true"][0].numpy(),
@@ -328,8 +414,12 @@ def _run_online_seed(seed: int, seq_len: int, num_traj: int) -> Dict[str, Any]:
             "ale_r_m4_can": ale_r_can,
             "ale_q_m4_stab": ale_q_stab,
             "ale_r_m4_stab": ale_r_stab,
-            "Q_diag_m4_can": np.diagonal(tr_can.online_eval.Q_hist.numpy(), axis1=-2, axis2=-1).mean(axis=0),
-            "R_diag_m4_can": np.diagonal(tr_can.online_eval.R_hist.numpy(), axis1=-2, axis2=-1).mean(axis=0),
+            "Q_diag_m4_can": np.diagonal(
+                tr_can.online_eval.Q_hist.numpy(), axis1=-2, axis2=-1
+            ).mean(axis=0),
+            "R_diag_m4_can": np.diagonal(
+                tr_can.online_eval.R_hist.numpy(), axis1=-2, axis2=-1
+            ).mean(axis=0),
             "nees_m4": nees_m4,
             "nis_m4": nis_m4,
             "nees_iekf": nees_iekf,
@@ -344,27 +434,62 @@ def _run_online_seed(seed: int, seq_len: int, num_traj: int) -> Dict[str, Any]:
     return {"rows": rows, "traces": traces}
 
 
+def summarize_rows(raw_df):
+    summary_rows = []
+    for (regime, method), grp in raw_df.groupby(["regime", "method"], sort=False):
+        failed = int(grp["failed"].sum())
+        grp = grp[grp["failed"] == 0]
+        s_eucl = summarize_seeds(grp["armse_euclidean"])
+        s_comp = summarize_seeds(grp["armse_component"])
+        s_med = summarize_seeds(grp["median_rmse_euclidean"])
+        s_aq = summarize_seeds(grp["final_ale_q"].dropna())
+        s_ar = summarize_seeds(grp["final_ale_r"].dropna())
+        summary_rows.append(
+            {
+                "regime": regime,
+                "method": method,
+                "n_seeds": s_eucl["n"],
+                "failed_seeds": failed,
+                "armse_eucl_mean": s_eucl["mean"],
+                "armse_eucl_std": s_eucl["std"],
+                "armse_eucl_ci95_low": s_eucl["ci95_low"],
+                "armse_eucl_ci95_high": s_eucl["ci95_high"],
+                "armse_comp_mean": s_comp["mean"],
+                "median_rmse_mean": s_med["mean"],
+                "final_ale_q_mean": s_aq["mean"],
+                "final_ale_r_mean": s_ar["mean"],
+                "mean_elapsed_sec": float(grp["elapsed_sec"].mean()),
+            }
+        )
+    return summary_rows
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run Lorenz unit-noise 5-seed benchmark.")
     parser.add_argument("--out-dir", type=Path, default=Path("results/metrics"))
-    parser.add_argument("--epochs", type=int, default=500)
-    parser.add_argument("--online-len", type=int, default=2000)
-    parser.add_argument("--online-traj", type=int, default=100)
+    parser.add_argument("--config", type=Path)
+    parser.add_argument("--epochs", type=int)
+    parser.add_argument("--online-len", type=int)
+    parser.add_argument("--online-traj", type=int)
     parser.add_argument("--workers", type=int, default=5)
     args = parser.parse_args()
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
-    seeds = list(DEFAULT_SEEDS)
+    config = load_config("unit_noise.yaml", args.config)
+    if args.epochs is not None:
+        config["offline"]["epochs"] = args.epochs
+    if args.online_len is not None:
+        config["online"]["seq_len"] = args.online_len
+    if args.online_traj is not None:
+        config["online"]["num_traj"] = args.online_traj
+    seeds = config["system"]["seeds"]
     all_rows: List[Dict[str, Any]] = []
     curves_42: Dict[str, Any] = {}
     traces_42: Dict[str, Any] = {}
 
     with ProcessPoolExecutor(max_workers=min(args.workers, len(seeds))) as pool:
-        futs_off = {pool.submit(_run_offline_seed, s, args.epochs): ("off", s) for s in seeds}
-        futs_on = {
-            pool.submit(_run_online_seed, s, args.online_len, args.online_traj): ("on", s)
-            for s in seeds
-        }
+        futs_off = {pool.submit(_run_offline_seed, s, config): ("off", s) for s in seeds}
+        futs_on = {pool.submit(_run_online_seed, s, config): ("on", s) for s in seeds}
         for fut in as_completed({**futs_off, **futs_on}):
             kind, s = futs_off.get(fut) or futs_on[fut]
             out = fut.result()
@@ -378,33 +503,13 @@ def main() -> None:
     raw_df = pd.DataFrame(all_rows)
     raw_df.to_csv(args.out_dir / "lorenz_unit_noise_raw.csv", index=False)
 
-    summary_rows = []
-    for (regime, method), grp in raw_df.groupby(["regime", "method"], sort=False):
-        s_eucl = summarize_seeds(grp["armse_euclidean"])
-        s_comp = summarize_seeds(grp["armse_component"])
-        s_med = summarize_seeds(grp["median_rmse_euclidean"])
-        s_aq = summarize_seeds(grp["final_ale_q"].dropna())
-        s_ar = summarize_seeds(grp["final_ale_r"].dropna())
-        summary_rows.append(
-            {
-                "regime": regime,
-                "method": method,
-                "n_seeds": s_eucl["n"],
-                "failed_seeds": int(grp["failed"].sum()),
-                "armse_eucl_mean": s_eucl["mean"],
-                "armse_eucl_std": s_eucl["std"],
-                "armse_eucl_ci95_low": s_eucl["ci95_low"],
-                "armse_eucl_ci95_high": s_eucl["ci95_high"],
-                "armse_comp_mean": s_comp["mean"],
-                "median_rmse_mean": s_med["mean"],
-                "final_ale_q_mean": s_aq["mean"],
-                "final_ale_r_mean": s_ar["mean"],
-                "mean_elapsed_sec": float(grp["elapsed_sec"].mean()),
-            }
-        )
+    summary_rows = summarize_rows(raw_df)
     sum_df = pd.DataFrame(summary_rows)
     sum_df.to_csv(args.out_dir / "lorenz_unit_noise_summary.csv", index=False)
-    save_json(summary_rows, args.out_dir / "lorenz_unit_noise_summary.json")
+    save_json(
+        summary_rows, args.out_dir / "lorenz_unit_noise_summary.json",
+        allow_nan=False, sanitize_nonfinite=True,
+    )
 
     if curves_42:
         curve_rows = []

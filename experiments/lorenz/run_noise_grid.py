@@ -12,41 +12,26 @@ from __future__ import annotations
 import argparse
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List
 
 import pandas as pd
-import torch
 
-from akf import (
-    CovarianceActor,
-    NeuralAKFTrainer,
-    TrainingConfig,
-    compute_ale,
-    compute_armse,
-    compute_rmse_euclidean,
-    summarize_seeds,
-)
-from akf.filters.classical_lorenz import run_cd_mle_akf, run_vbakf
-from akf.systems.lorenz import (
-    DEFAULT_SEEDS,
-    NOISE_GRID_VALUES,
-    generate_lorenz_dataset,
-    make_lorenz_dynamics_fn,
-    run_oracle_iekf,
-    run_oracle_ukf,
-)
+from akf import summarize_seeds
+from akf.systems.lorenz import run_oracle_iekf, run_oracle_ukf
 from akf.utils.io import save_json
-from akf.utils.seed import set_seed
+
+if __package__:
+    from . import run_unit_noise as unit
+else:
+    import run_unit_noise as unit
 
 
-def _eval_cell(task: Tuple[float, float, int, int, int]) -> List[Dict[str, Any]]:
-    r2, q2, seed, seq_len, num_traj = task
-    torch.set_num_threads(1)
-    set_seed(seed)
-    data = generate_lorenz_dataset(
-        num_traj=num_traj, seq_len=seq_len, q2=q2, r2=r2, seed=seed, dtype=torch.float64
-    )
-    dyn = make_lorenz_dynamics_fn(detach_state=True)
+def _eval_cell(task, config) -> List[Dict[str, Any]]:
+    r2, q2, seed = task
+    system = dict(config["system"], r2=r2, q2=q2)
+    online = config["online"]
+    data, dyn = unit.make_problem(system, online, seed)
+    oracle_options = {"dt": system["dt"], "taylor_order": system["taylor_order"]}
     rows: List[Dict[str, Any]] = []
 
     # Oracle IEKF (Joseph-stabilized for ill-conditioned extreme corners) & Oracle UKF
@@ -54,14 +39,27 @@ def _eval_cell(task: Tuple[float, float, int, int, int]) -> List[Dict[str, Any]]
         (
             "Oracle IEKF",
             run_oracle_iekf(
-                data["z_obs"], data["x_true"], data["x0"], data["P0"], data["Q_true"], data["R_true"],
-                joseph=True, symmetrize=True,
+                data["z_obs"],
+                data["x_true"],
+                data["x0"],
+                data["P0"],
+                data["Q_true"],
+                data["R_true"],
+                joseph=True,
+                symmetrize=True,
+                **oracle_options,
             ),
         ),
         (
             "Oracle UKF",
             run_oracle_ukf(
-                data["z_obs"], data["x_true"], data["x0"], data["P0"], data["Q_true"], data["R_true"]
+                data["z_obs"],
+                data["x_true"],
+                data["x0"],
+                data["P0"],
+                data["Q_true"],
+                data["R_true"],
+                **oracle_options,
             ),
         ),
     ]:
@@ -78,114 +76,31 @@ def _eval_cell(task: Tuple[float, float, int, int, int]) -> List[Dict[str, Any]]
             }
         )
 
-    # M4 Canonical (Cholesky + SGD)
-    set_seed(seed)
-    actor_can = CovarianceActor(
-        obs_dim=3,
-        state_dim=3,
-        mode="M4",
-        hidden_dims=(32, 32),
-        parameterization="cholesky",
-        init_scheme="scaled_cov",
-        backbone_gain=0.01,
-        head_std=1e-3,
-        init_q_scale=0.25,
-        init_r_scale=0.25,
-        eps=0.0,
-    ).double()
-    try:
-        tr = NeuralAKFTrainer(
-            actor_can,
-            TrainingConfig(
-                mode="M4", epochs=1, lr=0.01, window_size=5, optimizer="sgd", loss_reduction="sum"
-            ),
-        ).run_online_m4(data["z_obs"], data["x0"], data["P0"], dyn)
-        if tr.online_eval is not None and not tr.nan_detected:
-            re = compute_rmse_euclidean(tr.online_eval.x_post, data["x_true"])
-            armse = compute_armse(re)
-            aq = float(compute_ale(tr.online_eval.Q_hist, data["Q_true"])[-1])
-            ar = float(compute_ale(tr.online_eval.R_hist, data["R_true"])[-1])
-            failed = 0
+    for method in unit.M4_VARIANTS:
+        row = {"r2": r2, "q2": q2, "seed": seed, "method": method}
+        try:
+            result = unit.run_m4(method, data, dyn, online, seed)
+            metrics, _, _, _ = unit.m4_metrics(result, data)
+        except (RuntimeError, ValueError, FloatingPointError) as exc:
+            row.update(
+                armse_euclidean=float("nan"),
+                final_ale_q=float("nan"),
+                final_ale_r=float("nan"),
+                failed=1,
+                error_type=type(exc).__name__,
+            )
         else:
-            armse, aq, ar, failed, err_type = float("nan"), float("nan"), float("nan"), 1, "nan_detected"
-    except (RuntimeError, ValueError, FloatingPointError) as exc:
-        armse, aq, ar, failed, err_type = float("nan"), float("nan"), float("nan"), 1, type(exc).__name__
-    else:
-        if failed == 0:
-            err_type = ""
-    rows.append(
-        {
-            "r2": r2,
-            "q2": q2,
-            "seed": seed,
-            "method": "M4 (Cholesky+SGD)",
-            "armse_euclidean": armse,
-            "final_ale_q": aq,
-            "final_ale_r": ar,
-            "failed": failed,
-            "error_type": err_type,
-        }
-    )
+            row.update(
+                armse_euclidean=metrics["armse_euclidean"],
+                final_ale_q=metrics["final_ale_q"],
+                final_ale_r=metrics["final_ale_r"],
+                failed=0,
+                error_type="",
+            )
+        rows.append(row)
 
-    # M4 Stabilized (LogDiag + Adam + Joseph)
-    set_seed(seed)
-    actor_stab = CovarianceActor(
-        obs_dim=3,
-        state_dim=3,
-        mode="M4",
-        hidden_dims=(32, 32),
-        parameterization="log_diag",
-        init_scheme="unit_cov",
-        backbone_gain=0.1,
-        head_std=1e-3,
-        eps=0.0,
-    ).double()
-    try:
-        tr_s = NeuralAKFTrainer(
-            actor_stab,
-            TrainingConfig(
-                mode="M4",
-                epochs=1,
-                lr=0.02,
-                window_size=5,
-                optimizer="adam",
-                loss_reduction="sum",
-                joseph=True,
-                symmetrize=True,
-            ),
-        ).run_online_m4(data["z_obs"], data["x0"], data["P0"], dyn)
-        if tr_s.online_eval is not None and not tr_s.nan_detected:
-            re_s = compute_rmse_euclidean(tr_s.online_eval.x_post, data["x_true"])
-            armse_s = compute_armse(re_s)
-            aq_s = float(compute_ale(tr_s.online_eval.Q_hist, data["Q_true"])[-1])
-            ar_s = float(compute_ale(tr_s.online_eval.R_hist, data["R_true"])[-1])
-            failed_s = 0
-        else:
-            armse_s, aq_s, ar_s, failed_s, err_type_s = float("nan"), float("nan"), float("nan"), 1, "nan_detected"
-    except (RuntimeError, ValueError, FloatingPointError) as exc:
-        armse_s, aq_s, ar_s, failed_s, err_type_s = float("nan"), float("nan"), float("nan"), 1, type(exc).__name__
-    else:
-        if failed_s == 0:
-            err_type_s = ""
-    rows.append(
-        {
-            "r2": r2,
-            "q2": q2,
-            "seed": seed,
-            "method": "M4 (LogDiag+Adam)",
-            "armse_euclidean": armse_s,
-            "final_ale_q": aq_s,
-            "final_ale_r": ar_s,
-            "failed": failed_s,
-            "error_type": err_type_s,
-        }
-    )
-
-    # Classical baselines: VBAKF & PICDAKF
-    for name, res in [
-        ("VBAKF", run_vbakf(data["z_obs"], data["x_true"], data["x0"], data["P0"], dyn, data["Q_true"], data["R_true"])),
-        ("PICDAKF", run_cd_mle_akf("PICDAKF", data["z_obs"], data["x_true"], data["x0"], data["P0"], dyn, data["Q_true"], data["R_true"], window_size=5)),
-    ]:
+    for name in ("VBAKF", "PICDAKF"):
+        res = unit.run_classical(name, data, dyn)
         rows.append(
             {
                 "r2": r2,
@@ -193,8 +108,12 @@ def _eval_cell(task: Tuple[float, float, int, int, int]) -> List[Dict[str, Any]]
                 "seed": seed,
                 "method": name,
                 "armse_euclidean": res.armse_euclidean,
-                "final_ale_q": float(res.ale_Q_seq[-1]) if res.ale_Q_seq is not None else float("nan"),
-                "final_ale_r": float(res.ale_R_seq[-1]) if res.ale_R_seq is not None else float("nan"),
+                "final_ale_q": float(res.ale_Q_seq[-1])
+                if res.ale_Q_seq is not None
+                else float("nan"),
+                "final_ale_r": float(res.ale_R_seq[-1])
+                if res.ale_R_seq is not None
+                else float("nan"),
                 "failed": int(res.nan_detected),
             }
         )
@@ -205,24 +124,27 @@ def _eval_cell(task: Tuple[float, float, int, int, int]) -> List[Dict[str, Any]]
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run Lorenz 5x5 multi-decade noise grid.")
     parser.add_argument("--out-dir", type=Path, default=Path("results/metrics"))
-    parser.add_argument("--seq-len", type=int, default=1000)
-    parser.add_argument("--num-traj", type=int, default=50)
-    parser.add_argument("--num-seeds", type=int, default=5)
+    parser.add_argument("--config", type=Path)
+    parser.add_argument("--seq-len", type=int)
+    parser.add_argument("--num-traj", type=int)
+    parser.add_argument("--num-seeds", type=int)
     parser.add_argument("--workers", type=int, default=10)
     args = parser.parse_args()
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
-    seeds = list(DEFAULT_SEEDS[: args.num_seeds])
-    tasks = [
-        (r2, q2, s, args.seq_len, args.num_traj)
-        for r2 in NOISE_GRID_VALUES
-        for q2 in NOISE_GRID_VALUES
-        for s in seeds
-    ]
+    config = unit.load_config("noise_grid_5x5.yaml", args.config, inherit_unit=True)
+    if args.seq_len is not None:
+        config["online"]["seq_len"] = args.seq_len
+    if args.num_traj is not None:
+        config["online"]["num_traj"] = args.num_traj
+    system = config["system"]
+    seeds = system["seeds"][: args.num_seeds]
+    tasks = [(r2, q2, s) for r2 in system["r2_values"] for q2 in system["q2_values"] for s in seeds]
+    n_cells = len(system["r2_values"]) * len(system["q2_values"])
     all_rows: List[Dict[str, Any]] = []
     done = 0
     with ProcessPoolExecutor(max_workers=args.workers) as pool:
-        futs = [pool.submit(_eval_cell, t) for t in tasks]
+        futs = [pool.submit(_eval_cell, t, config) for t in tasks]
         for fut in as_completed(futs):
             all_rows.extend(fut.result())
             done += 1
@@ -252,7 +174,10 @@ def main() -> None:
         )
     sum_df = pd.DataFrame(sum_rows)
     sum_df.to_csv(args.out_dir / "lorenz_noise_grid_5x5.csv", index=False)
-    save_json(sum_rows, args.out_dir / "lorenz_noise_grid_5x5.json")
+    save_json(
+        sum_rows, args.out_dir / "lorenz_noise_grid_5x5.json",
+        allow_nan=False, sanitize_nonfinite=True,
+    )
 
     # Compute mean ratio vs Oracle IEKF across all 25 cells
     oracle = sum_df[sum_df["method"] == "Oracle IEKF"].set_index(["r2", "q2"])["armse_mean"]
@@ -260,7 +185,7 @@ def main() -> None:
         sub = sum_df[sum_df["method"] == method].set_index(["r2", "q2"])
         ratio = (sub["armse_mean"] / oracle).dropna()
         print(
-            f"{method:<22} ok_cells={(sub['n_ok'] > 0).sum()}/25 "
+            f"{method:<22} ok_cells={(sub['n_ok'] > 0).sum()}/{n_cells} "
             f"median_ratio_to_oracle={ratio.median():.4f} mean_ratio={ratio.mean():.4f} "
             f"failed_runs={int(sub['n_failed'].sum())}"
         )

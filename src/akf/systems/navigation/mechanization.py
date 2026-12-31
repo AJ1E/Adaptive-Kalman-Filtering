@@ -37,6 +37,15 @@ def position_rate(position: np.ndarray, velocity: np.ndarray) -> np.ndarray:
     )
 
 
+def ned_delta_to_geodetic(position: np.ndarray, delta_ned_m: np.ndarray) -> np.ndarray:
+    """Convert a local NED position increment (m) into a geodetic delta ``[dlat, dlon, dh]``.
+
+    Wraps :func:`position_rate` with the exact same curvature math, treating the NED
+    increment as an equivalent velocity over a unit interval.
+    """
+    return position_rate(position, np.asarray(delta_ned_m, dtype=np.float64))
+
+
 def mechanize(
     state: NavigationState,
     previous_increment: np.ndarray,

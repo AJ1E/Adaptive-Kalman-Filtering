@@ -8,6 +8,15 @@ default_adis: &adis
   as_std: 1000
   corr_time: 1
 
+neural_defaults:
+  window: 10
+  lr: 0.005
+  hidden_dims: [32, 32]
+  parameterization: log_diag
+  init_r_scale: 0.0025
+  common_init_r_scale: 0.25
+  seed: 42
+
 datasets:
   D1:
     name: KF-GINS Leador-A15 (Open-sky, 3363 s)

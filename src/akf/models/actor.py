@@ -14,6 +14,7 @@ import torch
 import torch.nn as nn
 
 from akf.models.covariance import (
+    _validate_floors,
     tril_size,
     vec_to_cholesky_cov,
     vec_to_diag_cov,
@@ -93,6 +94,7 @@ class CovarianceActor(nn.Module):
         self.eps = float(eps)
         self.softplus_beta = float(softplus_beta)
         self.jitter = float(jitter)
+        _validate_floors(self.eps, self.jitter)
         self.init_scheme = init_scheme
         self.backbone_gain = float(backbone_gain)
         self.head_std = float(head_std)
@@ -124,17 +126,29 @@ class CovarianceActor(nn.Module):
 
     def _target_bias_for_scale(self, scale: float) -> float:
         """Compute output head diagonal bias so initial covariance equals ``scale * I``."""
-        if scale <= 0.0:
-            raise ValueError(f"Initial covariance scale must be positive, got {scale}.")
+        if not math.isfinite(scale) or scale <= 0.0:
+            raise ValueError(f"Initial covariance scale must be finite and positive, got {scale}.")
         if self.parameterization == "log_diag":
-            target_log = math.log(max(scale - self.eps, 1e-12))
-            ratio = max(-0.999, min(0.999, target_log / self.log_bound))
-            return self.log_bound * math.atanh(ratio)
-        if self.parameterization in ("cholesky", "diagonal_sq"):
+            if scale <= self.eps:
+                raise ValueError(f"log_diag scale must exceed eps ({self.eps}), got {scale}.")
+            target_log = math.log(scale - self.eps)
+            if not math.isfinite(self.log_bound) or abs(target_log) >= self.log_bound * 0.999:
+                raise ValueError(f"Scale {scale} is unreachable with log_bound={self.log_bound}.")
+            return self.log_bound * math.atanh(target_log / self.log_bound)
+        if self.parameterization == "cholesky":
+            if scale <= self.jitter:
+                raise ValueError(f"Cholesky scale must exceed jitter ({self.jitter}), got {scale}.")
+            target_diag = math.sqrt(scale - self.jitter)
+        elif self.parameterization == "diagonal_sq":
             target_diag = math.sqrt(scale)
         else:
             target_diag = scale
-        return _inv_softplus(max(target_diag - self.eps, 1e-4), beta=self.softplus_beta)
+        if target_diag <= self.eps:
+            raise ValueError(
+                f"Target diagonal ({target_diag}) must exceed eps ({self.eps}) for "
+                f"{self.parameterization!r} parameterization."
+            )
+        return _inv_softplus(target_diag - self.eps, beta=self.softplus_beta)
 
     def _apply_init(self, init_scheme: str) -> None:
         if init_scheme == "default":

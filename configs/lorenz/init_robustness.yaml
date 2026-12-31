@@ -1,0 +1,29 @@
+# Equal, observation-independent initial covariances for every adaptive method.
+system:
+  q2: 1.0
+  r2: 1.0
+  seeds: [42, 1024, 2025, 3407, 7777]
+online:
+  seq_len: 2000
+  num_traj: 100
+  hidden_dims: [32, 32]
+  window_size: 5
+  canonical_cholesky_sgd:
+    parameterization: cholesky
+    optimizer: sgd
+    lr: 0.01
+    joseph: false
+    symmetrize: false
+  stabilized_log_diag_adam:
+    parameterization: log_diag
+    optimizer: adam
+    lr: 0.02
+    joseph: true
+    symmetrize: true
+    log_bound: 12.0
+grid:
+  alphas: [0.01, 0.1, 1.0, 10.0, 100.0]
+  betas: [0.01, 0.1, 1.0, 10.0, 100.0]
+convergence:
+  threshold: 0.10
+  sustain_steps: 100

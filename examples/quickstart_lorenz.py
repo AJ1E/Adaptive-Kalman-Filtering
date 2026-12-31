@@ -31,17 +31,35 @@ from akf.systems.lorenz import (
     make_lorenz_dynamics_fn,
     run_oracle_iekf,
 )
+from akf.utils.io import load_yaml
 from akf.utils.plotting import PALETTE, apply_ieee_style
 from akf.utils.seed import set_seed
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Quick Start demo for Neural-MLE AKF on Lorenz.")
-    parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--num-traj", type=int, default=30)
-    parser.add_argument("--seq-len", type=int, default=300)
-    parser.add_argument("--save-plot", type=Path, default=Path("outputs/quickstart_lorenz.png"))
+    parser.add_argument("--config", type=Path, help="YAML overrides for configs/lorenz/quickstart.yaml")
+    parser.add_argument("--seed", type=int)
+    parser.add_argument("--num-traj", type=int)
+    parser.add_argument("--seq-len", type=int)
+    parser.add_argument("--save-plot", type=Path)
     args = parser.parse_args()
+
+    config = load_yaml(Path(__file__).resolve().parents[1] / "configs/lorenz/quickstart.yaml")
+    system, online = config["system"], config["online_m4"]
+    if args.config is not None:
+        overrides = load_yaml(args.config)
+        system.update(overrides.get("system", {}))
+        online.update(overrides.get("online_m4", {}))
+        if "save_plot" in overrides:
+            config["save_plot"] = overrides["save_plot"]
+    for key in ("seed", "num_traj", "seq_len"):
+        if getattr(args, key) is None:
+            setattr(args, key, int(system[key]))
+    if args.save_plot is None:
+        args.save_plot = Path(config.get("save_plot", "outputs/quickstart_lorenz.png"))
+    dt, order = float(system["dt"]), int(system["taylor_order"])
+    q2, r2 = float(system["q2"]), float(system["r2"])
 
     matplotlib.use("Agg")
     torch.set_num_threads(1)
@@ -50,16 +68,20 @@ def main() -> None:
     data = generate_lorenz_dataset(
         num_traj=args.num_traj,
         seq_len=args.seq_len,
-        q2=1.0,
-        r2=1.0,
+        q2=q2,
+        r2=r2,
+        dt=dt,
+        taylor_order=order,
+        discretization=system["discretization"],
         seed=args.seed,
         dtype=torch.float64,
     )
-    dynamics_fn = make_lorenz_dynamics_fn(detach_state=True)
+    dynamics_fn = make_lorenz_dynamics_fn(dt=dt, order=order, detach_state=True)
 
-    # 1. Oracle IEKF (upper bound with true Q, R)
+    # 1. Oracle IEKF (reference filter with true Q, R)
     oracle = run_oracle_iekf(
-        data["z_obs"], data["x_true"], data["x0"], data["P0"], data["Q_true"], data["R_true"]
+        data["z_obs"], data["x_true"], data["x0"], data["P0"], data["Q_true"], data["R_true"],
+        dt=dt, taylor_order=order,
     )
 
     # 2. Mismatched EKF (10x wrong Q, 0.1x wrong R, Joseph-stabilized)
@@ -70,6 +92,8 @@ def main() -> None:
         data["P0"],
         data["Q_true"] * 10.0,
         data["R_true"] * 0.1,
+        dt=dt,
+        taylor_order=order,
         joseph=True,
         symmetrize=True,
     )
@@ -90,24 +114,26 @@ def main() -> None:
     actor = CovarianceActor(
         obs_dim=3,
         state_dim=3,
-        mode="M4",
-        hidden_dims=(32, 32),
-        parameterization="cholesky",
-        init_scheme="scaled_cov",
+        mode=online["mode"],
+        hidden_dims=online["hidden_dims"],
+        parameterization=online["parameterization"],
+        init_scheme=online["init_scheme"],
         backbone_gain=0.01,
         head_std=1e-3,
-        init_q_scale=0.25,
-        init_r_scale=0.25,
+        init_q_scale=online["init_q_scale"],
+        init_r_scale=online["init_r_scale"],
         eps=0.0,
     ).double()
     trainer = NeuralAKFTrainer(
         actor,
         TrainingConfig(
-            mode="M4",
+            mode=online["mode"],
             epochs=1,
-            lr=0.01,
-            window_size=5,
-            optimizer="sgd",
+            lr=online["lr"],
+            window_size=online["window_size"],
+            optimizer=online["optimizer"],
+            joseph=online["joseph"],
+            symmetrize=online["symmetrize"],
             loss_reduction="sum",
         ),
     )
@@ -119,7 +145,7 @@ def main() -> None:
     m4_ale_r = compute_ale(m4_train.online_eval.R_hist, data["R_true"])
 
     print("=" * 68)
-    print(f"Lorenz Quick Start (N={args.num_traj}, T={args.seq_len}, q^2=1.0, r^2=1.0, seed={args.seed})")
+    print(f"Lorenz Quick Start (N={args.num_traj}, T={args.seq_len}, q^2={q2}, r^2={r2}, seed={args.seed})")
     print("=" * 68)
     print(f"{'Method':<28} {'ARMSE (Eucl.)':>14} {'Final ALE(Q)':>12} {'Final ALE(R)':>12}")
     print("-" * 68)
@@ -131,7 +157,7 @@ def main() -> None:
 
     apply_ieee_style()
     fig, axes = plt.subplots(1, 2, figsize=(9.2, 3.4))
-    t = np.arange(1, args.seq_len + 1) * 0.02
+    t = np.arange(1, args.seq_len + 1) * dt
     axes[0].plot(t, oracle.rmse_euclidean_seq, color=PALETTE["oracle_iekf"], ls="--", label="Oracle IEKF")
     axes[0].plot(t, mismatched.rmse_euclidean_seq, color=PALETTE["kf_mis"], ls=":", label="Mismatched EKF")
     axes[0].plot(t, vbakf.rmse_euclidean_seq, color=PALETTE["vbakf"], ls="-.", label="VBAKF")

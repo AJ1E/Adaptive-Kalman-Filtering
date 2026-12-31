@@ -8,10 +8,15 @@ matrices (Q and R):
 - Diagonal parameterizations: ``diagonal_sq`` (``diag(softplus(u)^2)``),
   ``diagonal`` (``diag(softplus(u))``), and bounded ``log_diag``
   (``diag(exp(clip(u)))``) for multi-decade noise regimes.
+
+Strict SPD in floating point assumes a representable positive floor
+(``eps > 0`` or ``jitter > 0``). With zero floors, extreme finite logits
+can cause underflow in IEEE-754 arithmetic.
 """
 
 from __future__ import annotations
 
+import math
 from typing import Tuple
 
 import torch
@@ -41,6 +46,13 @@ def _get_tril_indices(
     return cached
 
 
+def _validate_floors(eps: float, jitter: float = 0.0) -> None:
+    if not math.isfinite(eps) or eps < 0.0:
+        raise ValueError(f"eps must be finite and non-negative, got {eps}.")
+    if not math.isfinite(jitter) or jitter < 0.0:
+        raise ValueError(f"jitter must be finite and non-negative, got {jitter}.")
+
+
 def vec_to_cholesky_cov(
     vec: torch.Tensor,
     dim: int,
@@ -53,7 +65,7 @@ def vec_to_cholesky_cov(
     Args:
         vec: Unconstrained lower-triangular parameters of shape ``(..., dim*(dim+1)//2)``.
         dim: Matrix dimension ``d``.
-        eps: Positive diagonal floor added after Softplus.
+        eps: Softplus diagonal floor. Use positive eps or jitter to guard against underflow.
         beta: Softplus sharpness parameter.
         jitter: Optional isotropic diagonal jitter added to ``L @ L^T``.
 
@@ -61,6 +73,7 @@ def vec_to_cholesky_cov(
         Tuple ``(cov, L)`` where ``cov = L @ L^T + jitter * I``, both of shape
         ``(..., dim, dim)``.
     """
+    _validate_floors(eps, jitter)
     expected = tril_size(dim)
     if vec.shape[-1] != expected:
         raise ValueError(f"Expected last dimension {expected} for dim={dim}, got {vec.shape[-1]}.")
@@ -89,7 +102,7 @@ def vec_to_diag_cov(
     Args:
         vec: Unconstrained vector of shape ``(..., dim)``.
         dim: Matrix dimension ``d``.
-        eps: Positive floor added after Softplus.
+        eps: Use a positive Softplus floor to guard against underflow.
         square: If True, ``L = diag(softplus(vec) + eps)`` and ``cov = L^2``;
             if False, ``cov = diag(softplus(vec) + eps)`` directly.
         beta: Softplus sharpness parameter.
@@ -97,6 +110,7 @@ def vec_to_diag_cov(
     Returns:
         Tuple ``(cov, L)`` of shape ``(..., dim, dim)``.
     """
+    _validate_floors(eps)
     if vec.shape[-1] != dim:
         raise ValueError(f"Expected last dimension {dim}, got {vec.shape[-1]}.")
     pos = F.softplus(vec, beta=beta) + eps
@@ -119,7 +133,7 @@ def vec_to_log_diag_cov(
 
     Uses smooth bounded exponentiation ``var = exp(log_bound * tanh(vec / log_bound)) + eps``,
     which preserves constant relative gradient sensitivity across multiple orders of
-    magnitude (e.g., ``10^-3`` to ``10^1``) while preventing numerical overflow/underflow.
+    magnitude (e.g., ``10^-3`` to ``10^1``) when the exponential range fits the working dtype.
 
     Args:
         vec: Unconstrained log-variance logits of shape ``(..., dim)``.
@@ -131,10 +145,11 @@ def vec_to_log_diag_cov(
     Returns:
         Tuple ``(cov, L)`` of shape ``(..., dim, dim)``.
     """
+    _validate_floors(eps)
     if vec.shape[-1] != dim:
         raise ValueError(f"Expected last dimension {dim}, got {vec.shape[-1]}.")
-    if log_bound <= 0.0:
-        raise ValueError(f"log_bound must be positive, got {log_bound}.")
+    if not math.isfinite(log_bound) or log_bound <= 0.0:
+        raise ValueError(f"log_bound must be positive and finite, got {log_bound}.")
     bounded = log_bound * torch.tanh(vec / log_bound)
     var = torch.exp(bounded) + eps
     cov = torch.diag_embed(var)

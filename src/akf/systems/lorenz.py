@@ -24,7 +24,13 @@ from akf.evaluation.metrics import (
     compute_rmse_component,
     compute_rmse_euclidean,
 )
-from akf.filters.kalman import batched_kf_step, gaussian_log_likelihood, kalman_update
+from akf.filters.kalman import (
+    _solve_innovation,
+    _valid_cholesky,
+    batched_kf_step,
+    gaussian_log_likelihood,
+    kalman_update,
+)
 from akf.utils.seed import CUDATimer, set_seed
 
 LORENZ_DIM = 3
@@ -435,14 +441,25 @@ def run_oracle_ukf(
             z_k = z_obs[:, k, :]
             P_sym = 0.5 * (P_curr + P_curr.transpose(-1, -2))
             L_P, info_p = torch.linalg.cholesky_ex(P_sym)
-            if not bool((info_p == 0).all().item()):
+            valid_p = _valid_cholesky(P_sym, L_P, info_p)
+            if not valid_p.all():
                 chol_fail += 1
-                L_P, info_p = torch.linalg.cholesky_ex(P_sym + jitter * eye_n)
-                if not bool((info_p == 0).all().item()):
-                    evals, evecs = torch.linalg.eigh(P_sym)
-                    evals = torch.clamp(evals, min=jitter)
-                    P_sym = torch.bmm(evecs * evals.unsqueeze(-2), evecs.transpose(-1, -2))
-                    L_P = torch.linalg.cholesky(P_sym)
+                # Keep healthy sigma points unchanged and never send NaNs to eigh.
+                repair = ~valid_p & torch.isfinite(P_sym).all(dim=(-2, -1))
+                L_P[~valid_p] = float("nan")
+                if repair.any():
+                    prior = P_sym[repair]
+                    shifted = prior + jitter * eye_n
+                    factors, info = torch.linalg.cholesky_ex(shifted)
+                    retry = ~_valid_cholesky(shifted, factors, info)
+                    if retry.any():
+                        evals, evecs = torch.linalg.eigh(prior[retry])
+                        evals = torch.clamp(evals, min=jitter)
+                        fixed = torch.bmm(evecs * evals.unsqueeze(-2), evecs.transpose(-1, -2))
+                        lower, info = torch.linalg.cholesky_ex(fixed)
+                        lower[~_valid_cholesky(fixed, lower, info)] = float("nan")
+                        factors[retry] = lower
+                    L_P[repair] = factors
 
             scaled = gamma * L_P
             sigma = torch.empty((B, num_sigma, n), device=device, dtype=dtype)
@@ -469,24 +486,11 @@ def run_oracle_ukf(
             S_k = P_pred + R_true.unsqueeze(0)
             P_xz = P_pred
 
-            L_S, info_s = torch.linalg.cholesky_ex(S_k)
-            if bool((info_s == 0).all().item()):
-                K_T = torch.cholesky_solve(P_xz.transpose(-1, -2), L_S)
-                K_k = K_T.transpose(-1, -2)
-                logdet = 2.0 * torch.log(torch.diagonal(L_S, dim1=-2, dim2=-1)).sum(dim=-1)
-                innov = z_k - z_pred
-                sol = torch.cholesky_solve(innov.unsqueeze(-1), L_S)
-                quad = torch.bmm(innov.unsqueeze(1), sol).squeeze(-1).squeeze(-1)
-            else:
+            innov = z_k - z_pred
+            K_k, r_k, ok = _solve_innovation(S_k, P_xz.transpose(-1, -2), innov)
+            if not ok:
                 chol_fail += 1
-                innov = z_k - z_pred
-                K_T = torch.linalg.solve(S_k, P_xz.transpose(-1, -2))
-                K_k = K_T.transpose(-1, -2)
-                _, logdet = torch.linalg.slogdet(S_k)
-                sol = torch.linalg.solve(S_k, innov.unsqueeze(-1))
-                quad = torch.bmm(innov.unsqueeze(1), sol).squeeze(-1).squeeze(-1)
-
-            r_k = -0.5 * (n * math.log(2.0 * math.pi) + logdet + quad)
+            assert r_k is not None
             x_curr = x_pred + torch.bmm(K_k, innov.unsqueeze(-1)).squeeze(-1)
             P_curr = P_pred - torch.bmm(torch.bmm(K_k, S_k), K_k.transpose(-1, -2))
             P_curr = 0.5 * (P_curr + P_curr.transpose(-1, -2))
