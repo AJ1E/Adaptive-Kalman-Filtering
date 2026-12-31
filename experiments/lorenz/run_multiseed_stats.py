@@ -28,7 +28,7 @@ from akf.evaluation.metrics import (
     holm_bonferroni_adjust,
     paired_comparison_stats,
 )
-from akf.systems.lorenz import DEFAULT_SEEDS
+from akf.systems.lorenz import DEFAULT_SEEDS, run_oracle_iekf, run_oracle_ukf
 
 if __package__:
     from . import run_unit_noise as unit
@@ -115,7 +115,6 @@ def _independent_streams(method, data, dyn, online, seed, actor_seed):
 
 def _matched_n10_references(data, dyn, config, seed):
     from akf.filters.classical_lorenz import run_cd_mle_akf
-    from akf.systems.lorenz import run_oracle_iekf
 
     online = config["online"]
     count = min(online["single_stream_count"], online["num_traj"])
@@ -159,7 +158,20 @@ def _matched_n10_references(data, dyn, config, seed):
     ]
 
 
-def _run_block(seed, config, skip_offline):
+def _propagator_controls(seed, data, system):
+    """Reuse the online Oracle UKF (expm) in the raw CSV as the paired reference."""
+    inputs = {key: data[key] for key in ("z_obs", "x_true", "x0", "P0", "Q_true", "R_true")}
+    inputs.update(dt=system["dt"], taylor_order=system["taylor_order"])
+    ukf = run_oracle_ukf(**inputs, propagator="taylor5")
+    ekf = run_oracle_iekf(**inputs, linearization="full_jacobian")
+    return {
+        "seed": seed,
+        "ukf_taylor5": ukf.armse_euclidean,
+        "ekf_full_jacobian": ekf.armse_euclidean,
+    }
+
+
+def _run_block(seed, config, skip_offline, skip_propagator_controls):
     online = config["online"]
     actor_seed = seed + config["actor_seed_offset"]
     data, dyn = unit.make_problem(config["system"], online, seed)
@@ -177,7 +189,8 @@ def _run_block(seed, config, skip_offline):
             row["actor_seed"] = actor_seed
         if not np.isfinite(row["armse_euclidean"]):
             row["failed"] = 1
-    return rows
+    controls = None if skip_propagator_controls else _propagator_controls(seed, data, config["system"])
+    return rows, controls
 
 
 def paired_stats(raw, options, skip_offline):
@@ -210,6 +223,10 @@ def main():
     parser.add_argument("--online-len", type=int)
     parser.add_argument("--online-traj", type=int)
     parser.add_argument("--skip-offline", action="store_true")
+    parser.add_argument(
+        "--skip-propagator-controls", action="store_true",
+        help="Skip the Taylor-5 UKF and full-Jacobian EKF controls.",
+    )
     args = parser.parse_args()
 
     config = unit.load_config("multiseed_30.yaml", args.config, inherit_unit=True)
@@ -238,13 +255,20 @@ def main():
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     rows = []
+    controls = []
     with ProcessPoolExecutor(max_workers=min(args.workers, len(seeds))) as pool:
-        for block in pool.map(_run_block, seeds, repeat(config), repeat(args.skip_offline)):
+        for block, control in pool.map(
+            _run_block, seeds, repeat(config), repeat(args.skip_offline), repeat(args.skip_propagator_controls)
+        ):
             rows.extend(block)
+            if control is not None:
+                controls.append(control)
             print(f"[DONE] seed={block[0]['seed']} methods={len(block)}", flush=True)
 
     raw = pd.DataFrame(rows)
     raw.to_csv(args.out_dir / "lorenz_unit_noise_30seed_raw.csv", index=False)
+    if controls:
+        pd.DataFrame(controls).to_csv(args.out_dir / "lorenz_propagator_controls_30seed.csv", index=False)
     summary = pd.DataFrame(unit.summarize_rows(raw))
     summary["n_valid"] = summary["n_seeds"]
     summary["n_seeds"] = len(seeds)

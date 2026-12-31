@@ -95,11 +95,29 @@ def test_neural_gins_skips_nonfinite_step(invalid: str) -> None:
     assert not nf.nan_detected
     nf._step()
     assert nf.nan_detected
+    assert nf.skipped_updates == 1
     assert nf.updates == 0 and not nf.gradient_norms and not nf.optimizer.state
     assert not nf.losses and not nf.p.requires_grad
     for param, original in zip(params, before):
         assert param.grad is None
         assert torch.isfinite(param).all() and torch.equal(param, original)
+
+
+def test_neural_gins_fit_reports_skipped_final_window_and_resets() -> None:
+    imu, gnss, _, cfg = generate_synthetic_gins_dataset(
+        duration_s=10.0, imu_hz=25.0, gnss_hz=1.0, outage_window=(4.0, 6.0), seed=7
+    )
+    nf = NeuralGINSFilter(window=20)
+    hook = next(nf.actor.parameters()).register_hook(lambda grad: torch.full_like(grad, torch.nan))
+    failed = nf.fit(imu, gnss, cfg)[-1]
+    hook.remove()
+    assert failed["nan_detected"] is True
+    assert failed["skipped_updates"] == 1
+    assert failed["completed_updates"] == 0
+    healthy = nf.fit(imu, gnss, cfg)[-1]
+    assert healthy["nan_detected"] is False
+    assert healthy["skipped_updates"] == 0
+    assert healthy["completed_updates"] == 1
 
 
 def test_synthetic_gins_kf_ref_vs_ins_and_neural_m4() -> None:
@@ -130,6 +148,9 @@ def test_synthetic_gins_kf_ref_vs_ins_and_neural_m4() -> None:
         nf.nan_detected = True
         res_m4 = nf.fit(imu, gnss, cfg)[-1]
         assert not nf.nan_detected
+        assert res_m4["nan_detected"] is False
+        assert res_m4["skipped_updates"] == 0
+        assert res_m4["completed_updates"] == nf.updates
         err_m4 = evaluate_navigation_errors(res_m4, truth)["rmse"]["pos_3d"]
         assert np.isfinite(err_m4)
         assert nf.updates >= 1

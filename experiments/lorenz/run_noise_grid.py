@@ -174,7 +174,10 @@ def main() -> None:
         )
     sum_df = pd.DataFrame(sum_rows)
     sum_df.to_csv(args.out_dir / "lorenz_noise_grid_5x5.csv", index=False)
-    save_json(sum_rows, args.out_dir / "lorenz_noise_grid_5x5.json")
+    save_json(
+        sum_rows, args.out_dir / "lorenz_noise_grid_5x5.json",
+        allow_nan=False, sanitize_nonfinite=True,
+    )
 
     # Compute mean ratio vs Oracle IEKF across all 25 cells
     oracle = sum_df[sum_df["method"] == "Oracle IEKF"].set_index(["r2", "q2"])["armse_mean"]

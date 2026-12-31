@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import warnings
 from pathlib import Path
 from typing import Any, Dict, List, Sequence, Tuple
 
@@ -108,6 +109,15 @@ def _summary_row(name: str, result: Dict[str, Any], eval_out: Dict[str, Any], se
     row["gnss_accepted"] = int(result["gnss_accepted"])
     row["gnss_rejected"] = int(result["gnss_rejected"])
     row["elapsed_sec"] = float(result["elapsed_sec"])
+    row["nan_detected"] = bool(result.get("nan_detected", False))
+    row["skipped_updates"] = int(result.get("skipped_updates", 0))
+    if row["nan_detected"] or row["skipped_updates"]:
+        warnings.warn(
+            f"Synthetic {name}: non-finite neural training values, "
+            f"nan_detected={row['nan_detected']}, skipped_updates={row['skipped_updates']}",
+            RuntimeWarning,
+            stacklevel=2,
+        )
     return row
 
 

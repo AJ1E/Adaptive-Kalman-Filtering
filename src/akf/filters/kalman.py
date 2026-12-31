@@ -75,7 +75,7 @@ def _valid_cholesky(
     if info is not None:
         valid &= info == 0
     if check_symmetry:
-        valid &= torch.isclose(S_k, S_k.transpose(-1, -2), atol=1e-6, rtol=1e-5).all(dim=(-2, -1))
+        valid &= torch.isclose(S_k, S_k.transpose(-1, -2), atol=1e-7, rtol=1e-5).all(dim=(-2, -1))
     return valid
 
 
@@ -139,8 +139,7 @@ def _solve_innovation(
 ) -> Tuple[torch.Tensor, Optional[torch.Tensor], bool]:
     """Reuse one factorization for the gain and optional innovation likelihood."""
     L_S, info = torch.linalg.cholesky_ex(S_k)
-    # The consistent solver deliberately uses both triangles of a drifting S.
-    valid = _valid_cholesky(S_k, L_S, info, check_symmetry=not consistent)
+    valid = _valid_cholesky(S_k, L_S, info, check_symmetry=True)
     all_valid = bool(valid.all().item())
     if fail_on_invalid and not all_valid:
         i = int((~valid).nonzero()[0, 0])

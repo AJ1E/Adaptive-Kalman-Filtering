@@ -13,6 +13,7 @@ from importlib import metadata as importlib_metadata
 from pathlib import Path
 from typing import Any, Dict
 
+import numpy as np
 import yaml
 
 
@@ -25,8 +26,9 @@ def load_yaml(path: str | Path) -> Dict[str, Any]:
 
 def _sanitize_nonfinite(obj: Any) -> Any:
     """Replace non-finite float values in nested JSON containers without mutating them."""
-    if isinstance(obj, float) and not math.isfinite(obj):
-        return None
+    if isinstance(obj, (float, np.floating)):
+        value = float(obj)
+        return value if math.isfinite(value) else None
     if isinstance(obj, dict):
         return {key: _sanitize_nonfinite(value) for key, value in obj.items()}
     if isinstance(obj, (list, tuple)):

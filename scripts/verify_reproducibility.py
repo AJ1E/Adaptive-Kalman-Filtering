@@ -5,7 +5,8 @@ Checks (offline, using SciPy for confidence intervals and PyYAML for tuning resu
 - Every CSV under ``results/metrics/`` is non-empty, has expected columns, and parses cleanly.
 - ``lorenz_unit_noise_summary.csv`` (and ``lorenz_unit_noise_30seed_summary.csv`` when present)
   are recomputed from their raw per-seed CSV and agree within ``1e-6``.
-- Initialization robustness summaries and frozen navigation winners agree with raw results.
+- Initialization, noise grid and architecture summaries agree with raw results.
+- Navigation position RMSE agrees with NPZ traces and tuning winners match frozen settings.
 - Metric JSON is strict RFC 8259 and manifest SHA-256 digests match the files on disk.
 - Relative Markdown/HTML links and image links in ``README.md``, ``README_CN.md`` and
   ``docs/*.md`` resolve to existing files.
@@ -13,6 +14,7 @@ Checks (offline, using SciPy for confidence intervals and PyYAML for tuning resu
 
 Usage:
     python scripts/verify_reproducibility.py --repo-root .
+    python scripts/verify_reproducibility.py --write-manifest --check-manifest
     python scripts/verify_reproducibility.py --check-metrics --check-links --check-figures
 """
 
@@ -26,10 +28,12 @@ import math
 import re
 import statistics
 import sys
+import zipfile
 from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import unquote
 
+import numpy as np
 import yaml
 
 TOLERANCE = 1e-6
@@ -77,6 +81,8 @@ METRICS_SCHEMAS: dict[str, dict[str, object]] = {
         "text": {"baseline", "candidate_id", "status", "error", "ecdm_schedule"},
     },
     "gins_d3_gate_ablation.csv": {
+        "boolean": {"nan_detected"},
+        "counts": {"skipped_updates"},
         "required": [
             "dataset", "method", "quality_max_m", "pos_n", "pos_e", "pos_d", "pos_3d",
             "vel_n", "vel_e", "vel_d", "roll", "pitch", "yaw", "outage_pos_3d",
@@ -85,6 +91,8 @@ METRICS_SCHEMAS: dict[str, dict[str, object]] = {
         "text": {"dataset", "method"},
     },
     "gins_i2nav_summary.csv": {
+        "boolean": {"nan_detected"},
+        "counts": {"skipped_updates"},
         "required": [
             "dataset", "method", "quality_max_m", "pos_n", "pos_e", "pos_d", "pos_3d",
             "vel_n", "vel_e", "vel_d", "roll", "pitch", "yaw",
@@ -92,6 +100,8 @@ METRICS_SCHEMAS: dict[str, dict[str, object]] = {
         "text": {"dataset", "method"},
     },
     "gins_synthetic_summary.csv": {
+        "boolean": {"nan_detected"},
+        "counts": {"skipped_updates"},
         "required": [
             "method", "pos_n", "pos_e", "pos_d", "pos_3d",
             "vel_n", "vel_e", "vel_d", "roll", "pitch", "yaw",
@@ -277,6 +287,7 @@ def validate_metrics(repo_root: Path) -> tuple[list[str], list[str]]:
         required = list(schema.get("required", []))
         text_columns = set(schema.get("text", set()))  # type: ignore[arg-type]
         boolean_columns = schema.get("boolean", set())
+        count_columns = schema.get("counts", set())
         missing = [col for col in required if col not in header]
         if missing:
             problems.append(f"{prefix}: missing expected columns: {', '.join(missing)}")
@@ -295,6 +306,10 @@ def validate_metrics(repo_root: Path) -> tuple[list[str], list[str]]:
                 cell = row[col_idx].strip()
                 if cell == "":
                     continue
+                if col_name in count_columns:
+                    if not cell.isdecimal():
+                        problems.append(f"{prefix}: line {line_no}: invalid count {col_name}={cell!r}")
+                    continue
                 if col_name in boolean_columns:
                     if cell.lower() not in {"true", "false", "0", "1"}:
                         problems.append(f"{prefix}: line {line_no}: invalid boolean {col_name}={cell!r}")
@@ -308,8 +323,14 @@ def validate_metrics(repo_root: Path) -> tuple[list[str], list[str]]:
     if not any(p.startswith("metrics/") for p in problems):
         notes.append(f"validated {len(csv_files)} metric CSV files (non-empty, schema, numeric parse)")
 
-    for stem in ("lorenz_unit_noise", "lorenz_unit_noise_30seed", "lorenz_init_robustness"):
-        summary_path = metrics_dir / f"{stem}_summary.csv"
+    for stem, suffix in (
+        ("lorenz_unit_noise", "_summary"),
+        ("lorenz_unit_noise_30seed", "_summary"),
+        ("lorenz_init_robustness", "_summary"),
+        ("lorenz_noise_grid", "_5x5"),
+        ("lorenz_arch_ablation", ""),
+    ):
+        summary_path = metrics_dir / f"{stem}{suffix}.csv"
         raw_path = metrics_dir / f"{stem}_raw.csv"
         if not summary_path.exists() and not raw_path.exists():
             continue
@@ -321,8 +342,21 @@ def validate_metrics(repo_root: Path) -> tuple[list[str], list[str]]:
                 f"{n_groups} groups agree within {TOLERANCE:g}"
             )
 
+    for stem, dataset in (("gins_synthetic", None), ("gins_i2nav", "D3")):
+        summary_path = metrics_dir / f"{stem}_summary.csv"
+        if not summary_path.exists():
+            continue
+        trace_stem = f"{stem}_{dataset.lower()}" if dataset else stem
+        trace_path = metrics_dir / f"{trace_stem}_traces.npz"
+        trace_problems, count = _verify_position_traces(summary_path, trace_path, dataset)
+        problems.extend(trace_problems)
+        if count and not trace_problems:
+            notes.append(f"verified {count} position RMSE values against {trace_path.name}")
+
     tuning = metrics_dir / "gins_baseline_tuning.csv"
     frozen = repo_root / "configs/navigation/tuned_baselines.yaml"
+    if not frozen.exists():
+        frozen = metrics_dir / "tuned_baselines.yaml"
     if tuning.exists() or frozen.exists():
         tuning_problems = _verify_tuning(tuning, frozen)
         problems.extend(tuning_problems)
@@ -330,6 +364,46 @@ def validate_metrics(repo_root: Path) -> tuple[list[str], list[str]]:
             notes.append(f"verified selected winners in {tuning.name} against {frozen.name}")
 
     return problems, notes
+
+
+def _verify_position_traces(
+    summary_path: Path, trace_path: Path, dataset: str | None
+) -> tuple[list[str], int]:
+    """Recompute 3D RMSE from the per-sample position error norms."""
+    problems = []
+    try:
+        header, rows = _read_csv_rows(summary_path)
+    except (OSError, UnicodeError, csv.Error) as exc:
+        return [f"metrics/{summary_path.name}: cannot read summary ({exc})"], 0
+    records = [dict(zip(header, row)) for _, row in rows]
+    if dataset:
+        records = [r for r in records if r.get("dataset") == dataset]
+    if not records:
+        return [], 0
+
+    prefix = f"metrics/{trace_path.name}"
+    try:
+        with np.load(trace_path, allow_pickle=False) as traces:
+            for record in records:
+                method = record.get("method", "")
+                key = re.sub(r"[^a-z0-9]+", "_", method.lower()).strip("_") + "_pos_err"
+                if key not in traces.files:
+                    problems.append(f"{prefix}: missing trace key {key!r} for {method}")
+                    continue
+                errors = traces[key]
+                if errors.ndim != 1 or not errors.size or errors.dtype.kind not in "fiu":
+                    problems.append(f"{prefix}: invalid position error vector for {key}")
+                    continue
+                expected = _parse_cell_float(record.get("pos_3d", ""))
+                actual = float(np.sqrt(np.mean(np.square(errors, dtype=np.float64))))
+                if not math.isfinite(actual) or not math.isclose(actual, expected, rel_tol=0, abs_tol=1e-3):
+                    problems.append(
+                        f"{prefix}: {method} pos_3d={expected!r} in {summary_path.name}, "
+                        f"trace RMSE={actual!r} (tol=0.001)"
+                    )
+    except (OSError, EOFError, ValueError, TypeError, zipfile.BadZipFile) as exc:
+        problems.append(f"{prefix}: cannot read position traces ({exc})")
+    return problems, len(records)
 
 
 def _is_failed(value: str) -> bool:
@@ -460,6 +534,38 @@ def _init_stats(rows: list[dict[str, str]]) -> dict[str, float]:
     }
 
 
+def _sweep_stats(rows: list[dict[str, str]], *, architecture: bool) -> dict[str, float]:
+    """Match finite score aggregation and count failures separately in both sweeps."""
+    def values(column: str) -> list[float]:
+        parsed = (_parse_cell_float(row.get(column, "")) for row in rows)
+        return [v for v in parsed if math.isfinite(v)]
+
+    scores = values("armse_euclidean")
+    n = len(scores)
+    mean = statistics.fmean(scores) if n else math.nan
+    std = statistics.stdev(scores) if n > 1 else math.nan
+    estimates = {
+        "n_ok": n,
+        "n_failed": sum(_is_failed(row.get("failed", "")) for row in rows),
+        "armse_mean": mean,
+        "armse_std": std,
+    }
+    if architecture:
+        half = _t_critical(0.975, n - 1) * std / math.sqrt(n) if n > 1 else math.nan
+        estimates.update(
+            armse_ci95_low=mean - half,
+            armse_ci95_high=mean + half,
+            # Failed runs still contribute their elapsed time.
+            mean_elapsed_sec=statistics.fmean(values("elapsed_sec") or [math.nan]),
+        )
+    else:
+        estimates.update(
+            ale_q_mean=statistics.fmean(values("final_ale_q") or [math.nan]),
+            ale_r_mean=statistics.fmean(values("final_ale_r") or [math.nan]),
+        )
+    return estimates
+
+
 def _verify_summary(raw_path: Path, summary_path: Path) -> tuple[list[str], int]:
     problems: list[str] = []
     prefix = f"metrics/{summary_path.name}"
@@ -473,7 +579,16 @@ def _verify_summary(raw_path: Path, summary_path: Path) -> tuple[list[str], int]
     if not summary_rows:
         return [f"{prefix}: summary file has no data rows"], 0
     robustness = summary_path.name == "lorenz_init_robustness_summary.csv"
-    keys = ("alpha", "beta", "method") if robustness else ("regime", "method")
+    architecture = summary_path.name == "lorenz_arch_ablation.csv"
+    grid = summary_path.name == "lorenz_noise_grid_5x5.csv"
+    if robustness:
+        keys = ("alpha", "beta", "method")
+    elif architecture:
+        keys = ("variant", "architecture", "num_params")
+    elif grid:
+        keys = ("method", "r2", "q2")
+    else:
+        keys = ("regime", "method")
     if not set(keys).issubset(raw_header) or not set(keys).issubset(summary_header):
         return [f"{prefix}: missing grouping columns {keys} in raw or summary"], 0
 
@@ -497,6 +612,8 @@ def _verify_summary(raw_path: Path, summary_path: Path) -> tuple[list[str], int]
         rows = groups[key]
         if robustness:
             estimates = _init_stats(rows)
+        elif architecture or grid:
+            estimates = _sweep_stats(rows, architecture=architecture)
         else:
             stats = _group_stats(rows)
             estimates = {col: _column_expected(col, rows, stats) for col in summary_header}
@@ -773,6 +890,10 @@ def main(argv: list[str] | None = None) -> int:
         "--allow-dirty-manifest", action="store_true",
         help="Warn on digest mismatches during local regeneration. Missing files still fail.",
     )
+    parser.add_argument(
+        "--write-manifest", action="store_true",
+        help="Regenerate the strict JSON manifest before any explicitly selected checks.",
+    )
     args = parser.parse_args(argv)
 
     repo_root = args.repo_root.resolve()
@@ -780,7 +901,21 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[FAIL] repository root not found: {repo_root}", file=sys.stderr)
         return 2
 
-    any_selected = args.check_figures or args.check_links or args.check_metrics or args.check_manifest
+    if args.write_manifest:
+        from akf.utils.io import build_reproducibility_manifest, save_json
+
+        path = repo_root / MANIFEST
+        try:
+            manifest = build_reproducibility_manifest(repo_root, path.parent, repo_root / "assets/figures")
+            save_json(manifest, path, allow_nan=False)
+        except (OSError, ValueError, TypeError) as exc:
+            print(f"[FAIL] cannot write {MANIFEST}: {exc}", file=sys.stderr)
+            return 1
+        print(f"Wrote {path}")
+
+    any_selected = (
+        args.check_figures or args.check_links or args.check_metrics or args.check_manifest or args.write_manifest
+    )
     run_metrics = args.check_metrics or not any_selected
     run_links = args.check_links or not any_selected
     run_figures = args.check_figures or not any_selected

@@ -307,6 +307,7 @@ def evaluate_online(seed, config, data, dyn, *, trace=False):
         data["P0"],
         data["Q_true"],
         data["R_true"],
+        propagator="expm",
         dt=system["dt"],
         taylor_order=system["taylor_order"],
     )
@@ -489,7 +490,10 @@ def main() -> None:
     summary_rows = summarize_rows(raw_df)
     sum_df = pd.DataFrame(summary_rows)
     sum_df.to_csv(args.out_dir / "lorenz_unit_noise_summary.csv", index=False)
-    save_json(summary_rows, args.out_dir / "lorenz_unit_noise_summary.json")
+    save_json(
+        summary_rows, args.out_dir / "lorenz_unit_noise_summary.json",
+        allow_nan=False, sanitize_nonfinite=True,
+    )
 
     if curves_42:
         curve_rows = []

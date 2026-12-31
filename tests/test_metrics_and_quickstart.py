@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -272,6 +273,14 @@ def test_save_json_sanitizes_nonfinite_values(tmp_path: Path) -> None:
     assert math.isnan(data["values"][0])
 
 
+def test_save_json_sanitizes_numpy_scalars(tmp_path: Path) -> None:
+    data = {"values": [np.float32(np.nan), np.float64(np.inf), (np.float16(-np.inf), np.float32(1.5))]}
+    path = save_json(data, tmp_path / "numpy.json", allow_nan=False, sanitize_nonfinite=True)
+    assert json.loads(path.read_text(encoding="utf-8"), parse_constant=pytest.fail) == {
+        "values": [None, None, [None, 1.5]]
+    }
+
+
 def test_build_reproducibility_manifest_structure(tmp_path: Path) -> None:
     repo_root = tmp_path / "repo"
     (repo_root / "configs").mkdir(parents=True)
@@ -338,6 +347,77 @@ def test_manifest_verifier_detects_changes(tmp_path: Path) -> None:
         assert f"SHA-256 mismatch for {path.relative_to(tmp_path).as_posix()}" in result.stderr
     result = subprocess.run([*cmd, "--allow-dirty-manifest"], check=True, capture_output=True, text=True)
     assert result.stdout.count("WARNING") == len(files)
+
+
+def _run_verifier(root: Path, *flags: str) -> subprocess.CompletedProcess[str]:
+    script = Path(__file__).resolve().parents[1] / "scripts" / "verify_reproducibility.py"
+    return subprocess.run(
+        [sys.executable, str(script), "--repo-root", str(root), *flags],
+        capture_output=True, text=True, timeout=120,
+    )
+
+
+def test_level4_tuned_baselines_fallback(tmp_path: Path) -> None:
+    root = Path(__file__).resolve().parents[1]
+    metrics = tmp_path / "results/metrics"
+    metrics.mkdir(parents=True)
+    shutil.copyfile(root / "results/metrics/gins_baseline_tuning.csv", metrics / "gins_baseline_tuning.csv")
+    shutil.copyfile(root / "configs/navigation/tuned_baselines.yaml", metrics / "tuned_baselines.yaml")
+    proc = _run_verifier(tmp_path, "--check-metrics")
+    assert proc.returncode == 0, proc.stderr
+    assert "verified selected winners" in proc.stdout
+    # A present but invalid frozen config must take precedence over the fallback.
+    frozen = tmp_path / "configs/navigation/tuned_baselines.yaml"
+    frozen.parent.mkdir(parents=True)
+    frozen.write_text("{}", encoding="utf-8")
+    proc = _run_verifier(tmp_path, "--check-metrics")
+    assert proc.returncode == 1 and "missing baselines" in proc.stderr
+
+
+def test_write_manifest_cli(tmp_path: Path) -> None:
+    root = Path(__file__).resolve().parents[1]
+    for rel in (
+        "configs/navigation/tuned_baselines.yaml",
+        "results/metrics/gins_baseline_tuning.csv",
+        "assets/figures/fig1_architecture.svg",
+    ):
+        (tmp_path / rel).parent.mkdir(parents=True)
+        shutil.copyfile(root / rel, tmp_path / rel)
+    path = tmp_path / "results/metrics/reproducibility_manifest.json"
+    path.write_bytes(b"{}")
+    proc = _run_verifier(tmp_path, "--write-manifest", "--check-manifest")
+    assert proc.returncode == 0, proc.stderr
+    assert "verified 3 manifest SHA-256 digests" in proc.stdout
+    payload = path.read_bytes()
+    assert b"\n" in payload and b"\r" not in payload
+    manifest = json.loads(payload, parse_constant=pytest.fail)
+    assert list(manifest["metrics_sha256"]) == ["results/metrics/gins_baseline_tuning.csv"]
+
+
+def test_verify_position_traces_and_optional_diagnostics(tmp_path: Path) -> None:
+    metrics = tmp_path / "results/metrics"
+    metrics.mkdir(parents=True)
+    header = "method,pos_n,pos_e,pos_d,pos_3d,vel_n,vel_e,vel_d,roll,pitch,yaw"
+    row = "KF(Ref),0,0,0,5,0,0,0,0,0,0"
+    (metrics / "gins_synthetic_summary.csv").write_text(
+        f"{header},nan_detected,skipped_updates\n{row},False,0\n", encoding="utf-8"
+    )
+    (metrics / "gins_i2nav_summary.csv").write_text(
+        f"dataset,quality_max_m,{header}\nD1,5,{row}\nD3,5,{row}\n", encoding="utf-8"
+    )
+    synthetic = metrics / "gins_synthetic_traces.npz"
+    d3 = metrics / "gins_i2nav_d3_traces.npz"
+    np.savez(synthetic, kf_ref_pos_err=[1.0, 7.0])
+    np.savez(d3, kf_ref_pos_err=[5.0])
+    proc = _run_verifier(tmp_path, "--check-metrics")
+    assert proc.returncode == 0, proc.stderr
+
+    np.savez(synthetic, kf_ref_pos_err=[5.002])
+    np.savez(d3, other_pos_err=[5.0])
+    proc = _run_verifier(tmp_path, "--check-metrics")
+    assert proc.returncode == 1
+    assert "trace RMSE=5.002" in proc.stderr
+    assert "missing trace key 'kf_ref_pos_err'" in proc.stderr
 
 
 def test_verify_reproducibility_script_passes() -> None:

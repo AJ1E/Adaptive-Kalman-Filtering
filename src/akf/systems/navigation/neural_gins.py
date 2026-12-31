@@ -111,6 +111,7 @@ class NeuralGINSFilter:
         opt_cls = torch.optim.Adam if optimizer == "adam" else torch.optim.SGD
         self.optimizer = opt_cls(self.actor.parameters(), lr=lr)
         self.updates = 0
+        self.skipped_updates = 0
         self.nan_detected: bool = False
         self.gradient_norms: List[float] = []
         self.epoch_nll: List[Optional[float]] = []
@@ -131,6 +132,7 @@ class NeuralGINSFilter:
             self.p = self.p.detach()
         if not torch.isfinite(loss).item():
             self.nan_detected = True
+            self.skipped_updates += 1
             return
         loss.backward()
         if any(
@@ -139,6 +141,7 @@ class NeuralGINSFilter:
         ):
             self.optimizer.zero_grad(set_to_none=True)
             self.nan_detected = True
+            self.skipped_updates += 1
             return
         norm = torch.nn.utils.clip_grad_norm_(
             self.actor.parameters(),
@@ -204,9 +207,11 @@ class NeuralGINSFilter:
         return dx_np, p_np
 
     def fit(self, imu: np.ndarray, gnss: np.ndarray, cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
-        """Run training epochs (M2/M3) or single-pass online adaptation (M4)."""
+        """Run M2/M3 epochs or one M4 pass, reporting cumulative diagnostics for this fit."""
         self.training = True
         self.nan_detected = False
+        self.skipped_updates = 0
+        initial_updates = self.updates
         results: List[Dict[str, Any]] = []
         for _ in range(self.epochs):
             self.p = torch.as_tensor(initial_covariance(cfg), dtype=torch.float64).unsqueeze(0)
@@ -223,8 +228,13 @@ class NeuralGINSFilter:
                 segment_adaptive=True,
                 quality_max_m=self.quality_max_m,
             )
-            results.append(res)
             self._step()
+            res.update(
+                nan_detected=self.nan_detected,
+                skipped_updates=self.skipped_updates,
+                completed_updates=self.updates - initial_updates,
+            )
+            results.append(res)
             self.epoch_nll.append(float(np.mean(self._epoch_nll)) if self._epoch_nll else None)
         return results
 

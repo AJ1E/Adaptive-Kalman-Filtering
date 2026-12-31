@@ -316,6 +316,25 @@ def test_mixed_valid_invalid_batch_non_contamination(invalid_mode: str) -> None:
         batched_kf_step(x, P, z, F, H, Q, R, joseph=True, symmetrize=True, fail_on_invalid=True)
 
 
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+@pytest.mark.parametrize("upper,lower", [(2.0, 1.0), (4.0, 0.5)])
+def test_consistent_kf_step_rejects_asymmetric_innovation(dtype, upper, lower) -> None:
+    # Both determinants are -1. The second lower triangle alone passes Cholesky.
+    bad = torch.tensor([[1.0, upper], [lower, 1.0]], dtype=dtype)
+    eye = torch.eye(2, dtype=dtype)
+    zero = torch.zeros_like(eye)
+    x = torch.zeros((2, 2), dtype=dtype)
+    args = (x, eye.expand(2, -1, -1), x, eye, zero, zero, torch.stack([eye, bad]))
+    out = consistent_kf_step(*args, fail_on_invalid=False)
+    assert out["cholesky_ok"] is False
+    assert torch.linalg.det(out["S_k"][1]).item() == -1.0
+    for key in ("x_post", "P_post", "K_k", "r_k"):
+        assert torch.isfinite(out[key][0]).all()
+        assert torch.isnan(out[key][1]).all()
+    with pytest.raises(FloatingPointError, match="trajectory=1"):
+        consistent_kf_step(*args, fail_on_invalid=True)
+
+
 def test_consistent_kf_step_detects_singular_system() -> None:
     x = torch.zeros((2, 2), dtype=torch.float64)
     P = torch.eye(2, dtype=torch.float64).unsqueeze(0).repeat(2, 1, 1)

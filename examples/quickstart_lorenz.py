@@ -78,7 +78,7 @@ def main() -> None:
     )
     dynamics_fn = make_lorenz_dynamics_fn(dt=dt, order=order, detach_state=True)
 
-    # 1. Oracle IEKF (upper bound with true Q, R)
+    # 1. Oracle IEKF (reference filter with true Q, R)
     oracle = run_oracle_iekf(
         data["z_obs"], data["x_true"], data["x0"], data["P0"], data["Q_true"], data["R_true"],
         dt=dt, taylor_order=order,

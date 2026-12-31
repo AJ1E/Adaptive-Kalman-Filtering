@@ -8,6 +8,10 @@ matrices (Q and R):
 - Diagonal parameterizations: ``diagonal_sq`` (``diag(softplus(u)^2)``),
   ``diagonal`` (``diag(softplus(u))``), and bounded ``log_diag``
   (``diag(exp(clip(u)))``) for multi-decade noise regimes.
+
+Strict SPD in floating point assumes a representable positive floor
+(``eps > 0`` or ``jitter > 0``). With zero floors, extreme finite logits
+can cause underflow in IEEE-754 arithmetic.
 """
 
 from __future__ import annotations
@@ -61,7 +65,7 @@ def vec_to_cholesky_cov(
     Args:
         vec: Unconstrained lower-triangular parameters of shape ``(..., dim*(dim+1)//2)``.
         dim: Matrix dimension ``d``.
-        eps: Positive diagonal floor added after Softplus.
+        eps: Softplus diagonal floor. Use positive eps or jitter to guard against underflow.
         beta: Softplus sharpness parameter.
         jitter: Optional isotropic diagonal jitter added to ``L @ L^T``.
 
@@ -98,7 +102,7 @@ def vec_to_diag_cov(
     Args:
         vec: Unconstrained vector of shape ``(..., dim)``.
         dim: Matrix dimension ``d``.
-        eps: Positive floor added after Softplus.
+        eps: Use a positive Softplus floor to guard against underflow.
         square: If True, ``L = diag(softplus(vec) + eps)`` and ``cov = L^2``;
             if False, ``cov = diag(softplus(vec) + eps)`` directly.
         beta: Softplus sharpness parameter.
@@ -129,7 +133,7 @@ def vec_to_log_diag_cov(
 
     Uses smooth bounded exponentiation ``var = exp(log_bound * tanh(vec / log_bound)) + eps``,
     which preserves constant relative gradient sensitivity across multiple orders of
-    magnitude (e.g., ``10^-3`` to ``10^1``) while preventing numerical overflow/underflow.
+    magnitude (e.g., ``10^-3`` to ``10^1``) when the exponential range fits the working dtype.
 
     Args:
         vec: Unconstrained log-variance logits of shape ``(..., dim)``.
