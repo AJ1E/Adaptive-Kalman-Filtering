@@ -51,7 +51,7 @@
   <img src="assets/figures/fig1_architecture.png" alt="无监督神经最大似然自适应卡尔曼滤波架构图：神经网络输出协方差、可微卡尔曼递推及无状态真值新息似然反传" width="100%">
 </p>
 
-轻量级 MLP 协方差估计器 $\mathcal{F}_\theta : z_k \mapsto (Q_k, R_k)$（M1 为 $z_{1:T} \mapsto (Q, R)$）输出正定协方差矩阵，输入可微卡尔曼滤波递推，并在窗口 $\mathcal{W}$ 内最小化高斯新息负对数似然代理目标：
+轻量级 MLP 协方差估计器 $`\mathcal{F}_\theta : z_k \mapsto (Q_k, R_k)`$（M1 为 $`z_{1:T} \mapsto (Q, R)`$）输出正定协方差矩阵，输入可微卡尔曼滤波递推，并在窗口 $\mathcal{W}$ 内最小化高斯新息负对数似然代理目标：
 
 $$\mathcal{L}(\theta) = \frac{1}{B}\sum_{i=1}^{B}\sum_{k \in \mathcal{W}} \frac{1}{2}\left(m\ln(2\pi) + \ln|S_k^{(i)}| + (e_k^{(i)})^\top (S_k^{(i)})^{-1} e_k^{(i)}\right),$$
 

@@ -51,7 +51,7 @@ Standard Kalman filters [1] require known process and measurement noise covarian
   <img src="assets/figures/fig1_architecture.png" alt="Vector architecture diagram showing three stages: (1) Neural Covariance Actor outputting Q_k and R_k, (2) Differentiable Kalman Recursion computing innovation e_k and covariance S_k, and (3) Unsupervised Gaussian NLL Surrogate updating actor weights via TBPTT without ground-truth states" width="100%">
 </p>
 
-A lightweight MLP covariance actor $\mathcal{F}_\theta : z_k \mapsto (Q_k, R_k)$ (or $z_{1:T} \mapsto (Q, R)$ in M1) outputs positive-definite noise covariances into a differentiable Kalman recursion. Parameters $\theta$ are updated by minimizing the Gaussian innovation negative log-likelihood surrogate over a window $\mathcal{W}$:
+A lightweight MLP covariance actor $`\mathcal{F}_\theta : z_k \mapsto (Q_k, R_k)`$ (or $`z_{1:T} \mapsto (Q, R)`$ in M1) outputs positive-definite noise covariances into a differentiable Kalman recursion. Parameters $\theta$ are updated by minimizing the Gaussian innovation negative log-likelihood surrogate over a window $\mathcal{W}$:
 
 $$\mathcal{L}(\theta) = \frac{1}{B}\sum_{i=1}^{B}\sum_{k \in \mathcal{W}} \frac{1}{2}\left(m\ln(2\pi) + \ln|S_k^{(i)}| + (e_k^{(i)})^\top (S_k^{(i)})^{-1} e_k^{(i)}\right),$$
 

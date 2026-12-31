@@ -11,7 +11,7 @@ z_k &= H_k x_k + v_k, \qquad\qquad\;\; v_k \sim \mathcal{N}(0, R_k),
 \end{aligned}
 $$
 
-where $x_k \in \mathbb{R}^n$ is the latent state and $z_k \in \mathbb{R}^m$ is the noisy observation. Given a lightweight neural covariance estimator $\mathcal{F}_\theta : z_k \mapsto (Q_k, R_k)$ (or $z_{1:T} \mapsto (Q, R)$ in M1) parameterized by weights $\theta$, the filter propagates state estimates and error covariances via the Kalman recursion using the linearized transition matrix $F_k \triangleq \Phi(\hat{x}_{k-1}^+)$:
+where $x_k \in \mathbb{R}^n$ is the latent state and $z_k \in \mathbb{R}^m$ is the noisy observation. Given a lightweight neural covariance estimator $`\mathcal{F}_\theta : z_k \mapsto (Q_k, R_k)`$ (or $`z_{1:T} \mapsto (Q, R)`$ in M1) parameterized by weights $\theta$, the filter propagates state estimates and error covariances via the Kalman recursion using the linearized transition matrix $`F_k \triangleq \Phi(\hat{x}_{k-1}^+)`$:
 
 $$
 \begin{aligned}
