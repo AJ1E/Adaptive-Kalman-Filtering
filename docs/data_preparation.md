@@ -2,7 +2,7 @@
 
 ## 1. Experiment 1: 3D Chaotic Lorenz Attractor (Self-Contained)
 
-All Lorenz datasets are generated deterministically on the fly by `akf.systems.lorenz.generate_lorenz_dataset` using state-dependent matrix-exponential propagation $\exp(A(x_{k-1})\Delta t)$ with $\Delta t = 0.02$, $x_0 = (1, 1, 1)^\top$, $P_0 = 100 I_3$, and fixed seeds `{42, 1024, 2025, 3407, 7777}`. No external download is required.
+All Lorenz datasets are generated deterministically on the fly by `akf.systems.lorenz.generate_lorenz_dataset` using state-dependent matrix-exponential propagation $`\exp(A(x_{k-1})\Delta t)`$ with $`\Delta t = 0.02`$, $`x_0 = (1, 1, 1)^\top`$, $`P_0 = 100 I_3`$, and fixed seeds `{42, 1024, 2025, 3407, 7777}`. No external download is required.
 
 ## 2. Experiment 2A: Synthetic 21-State GNSS/INS (Self-Contained)
 

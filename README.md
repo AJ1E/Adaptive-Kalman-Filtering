@@ -1,6 +1,6 @@
 # Adaptive-Kalman-Filtering
 
-A PyTorch implementation of an adaptive Kalman filter whose noise covariances $(Q_k, R_k)$ are produced by a small neural network trained only on the innovation likelihood (no ground-truth states), with reproducible comparisons against classical adaptive filters on the Lorenz-63 system and 21-state GNSS/INS navigation.
+A PyTorch implementation of an adaptive Kalman filter whose noise covariances $`(Q_k, R_k)`$ are produced by a small neural network trained only on the innovation likelihood (no ground-truth states), with reproducible comparisons against classical adaptive filters on the Lorenz-63 system and 21-state GNSS/INS navigation.
 
 [![CI](https://github.com/AJ1E/Adaptive-Kalman-Filtering/actions/workflows/ci.yml/badge.svg)](https://github.com/AJ1E/Adaptive-Kalman-Filtering/actions/workflows/ci.yml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
@@ -13,33 +13,33 @@ A PyTorch implementation of an adaptive Kalman filter whose noise covariances $(
   <img src="assets/figures/fig2_hero_overview.png" alt="Four-panel summary: (a) 3D Lorenz-63 tracking, (b) unit-noise ARMSE across online and offline methods, (c) online diagonal covariance ALE convergence, and (d) 3D position error on i2Nav-WHU D3 during a 56 s GNSS outage" width="100%">
 </p>
 
-*Overview Figure (`fig2_hero_overview`): (a) Lorenz-63 tracking by online M4; (b) unit-noise Euclidean ARMSE (mean ± 95% CI, 5 seeds) separated into online ($T=2000$) and offline ($T=100$) regimes; (c) online diagonal covariance identification error (ALE); (d) 3D position error on i2Nav-WHU D3 during a 56 s GNSS outage (5 m receiver uncertainty gate).*
+*Overview Figure (`fig2_hero_overview`): (a) Lorenz-63 tracking by online M4; (b) unit-noise Euclidean ARMSE (mean ± 95% CI, 5 seeds) separated into online ($`T=2000`$) and offline ($`T=100`$) regimes; (c) online diagonal covariance identification error (ALE); (d) 3D position error on i2Nav-WHU D3 during a 56 s GNSS outage (5 m receiver uncertainty gate).*
 
 ## Overview
 
-Standard Kalman filters [1] require known process and measurement noise covariances $(Q, R)$. In nonlinear state estimation and sensor fusion, these noise statistics are often unknown, time-varying, or miscalibrated.
+Standard Kalman filters [1] require known process and measurement noise covariances $`(Q, R)`$. In nonlinear state estimation and sensor fusion, these noise statistics are often unknown, time-varying, or miscalibrated.
 
-**Adaptive-Kalman-Filtering (`akf`)** implements unsupervised noise-covariance estimation via differentiable Kalman filtering alongside classical adaptive baselines. **Neural-MLE AKF** is the unsupervised covariance-learning implementation developed in this repository; classical adaptive baselines are re-implementations of VBAKF [7] and exploratory coordinate-descent MLE [10], plus documented approximations of SHAKF [3], IAKF [5], and VBRAKF. Training, validation checkpointing, and online adaptation use **no ground-truth state labels $x_k$**, optimizing only a Gaussian innovation negative log-likelihood surrogate across two domains:
+**Adaptive-Kalman-Filtering (`akf`)** implements unsupervised noise-covariance estimation via differentiable Kalman filtering alongside classical adaptive baselines. **Neural-MLE AKF** is the unsupervised covariance-learning implementation developed in this repository; classical adaptive baselines are re-implementations of VBAKF [7] and exploratory coordinate-descent MLE [10], plus documented approximations of SHAKF [3], IAKF [5], and VBRAKF. Training, validation checkpointing, and online adaptation use **no ground-truth state labels $`x_k`$**, optimizing only a Gaussian innovation negative log-likelihood surrogate across two domains:
 
-1. **3D Chaotic Lorenz-63 Attractor [2]** — unit-noise benchmark across 14 distinct methods (16 online/offline configurations, 5 seeds), a 5×5 multi-decade noise grid ($r^2, q^2 \in [10^{-3}, 10]$), NEES/NIS consistency diagnostics, and architecture/compute scaling studies.
+1. **3D Chaotic Lorenz-63 Attractor [2]** — unit-noise benchmark across 14 distinct methods (16 online/offline configurations, 5 seeds), a 5×5 multi-decade noise grid ($`r^2, q^2 \in [10^{-3}, 10]`$), NEES/NIS consistency diagnostics, and architecture/compute scaling studies.
 2. **21-State Loosely-Coupled GNSS/INS Navigation [11]** — WGS-84 strapdown mechanization, closed-loop Error-State Kalman Filter (ESKF), causal zero-truth coarse alignment, a zero-download synthetic outage benchmark, and evaluation on public i2Nav-WHU vehicle datasets.
 
 ### Results at a Glance
 
-- **Lorenz-63 unit noise ($q^2 = r^2 = 1$)**: Online M4 variants stay within **0.4%** of the Oracle IEKF and **0.8%** of the Oracle UKF [6] (1.3537 vs. 1.3547 / 1.3490 Euclidean ARMSE), reducing covariance error from $\mathrm{ALE}_0 = 0.60$ to $\mathrm{ALE}(Q) = 0.038$ and $\mathrm{ALE}(R) = 0.0085$.
-- **5×5 multi-decade noise grid ($10^{-3}$ to $10$)**: M4 Stabilized (`LogDiag+Adam`, Joseph) completes all 25 cells × 5 seeds with **0/125 failures** and a **1.09× median ARMSE ratio** to the Joseph-form Oracle IEKF (mean 1.68×; worst high-$q^2$/low-$r^2$ corner: 3.4–10.2×).
+- **Lorenz-63 unit noise ($`q^2 = r^2 = 1`$)**: Online M4 variants stay within **0.4%** of the Oracle IEKF and **0.8%** of the Oracle UKF [6] (1.3537 vs. 1.3547 / 1.3490 Euclidean ARMSE), reducing covariance error from $`\mathrm{ALE}_0 = 0.60`$ to $`\mathrm{ALE}(Q) = 0.038`$ and $`\mathrm{ALE}(R) = 0.0085`$.
+- **5×5 multi-decade noise grid ($`10^{-3}`$ to $`10`$)**: M4 Stabilized (`LogDiag+Adam`, Joseph) completes all 25 cells × 5 seeds with **0/125 failures** and a **1.09× median ARMSE ratio** to the Joseph-form Oracle IEKF (mean 1.68×; worst high-$`q^2`$/low-$`r^2`$ corner: 3.4–10.2×).
 - **21-state GNSS/INS outages**: On public i2Nav-WHU D2 and D3 (56 s outage), Neural-AKF M4 (21d) reaches **1.07 m** and **5.14 m** 3D position RMSE, close to nominal `KF(Ref)` (**1.02 m** / **4.52 m**) while mis-specified `KF(Mis)` diverges to **69.1 m** / **3641 m**.
 
 ### Key Scope & Evaluation Caveats
 
-- The stabilized multi-decade variant (`log_diag`) restricts $(Q_k, R_k)$ to diagonal matrices; full-matrix estimation is provided by `cholesky`.
-- In the unit-noise benchmark, offline M1–M3 and M4 Stabilized start at $Q_0 = R_0 = I$ (which coincides with the true covariances); only M4 Canonical ($0.25 I$ start) and the 5×5 grid test identification from mis-specified starts.
+- The stabilized multi-decade variant (`log_diag`) restricts $`(Q_k, R_k)`$ to diagonal matrices; full-matrix estimation is provided by `cholesky`.
+- In the unit-noise benchmark, offline M1–M3 and M4 Stabilized start at $`Q_0 = R_0 = I`$ (which coincides with the true covariances); only M4 Canonical ($`0.25 I`$ start) and the 5×5 grid test identification from mis-specified starts.
 - The 21-state navigation classical baselines (`PICDAKF`, `VBAKF`, `SHAKF`) are direct ports of the Lorenz algorithms using default hyperparameters rather than navigation-tuned implementations (see [docs/limitations.md](docs/limitations.md)).
 
 ## Key Features
 
 - **Unified M1–M4 Unsupervised Engine (`akf.training.NeuralAKFTrainer`)**: Supports offline sequence-level (M1), offline step-level (M2), offline windowed TBPTT (M3), and single-pass causal online adaptation (M4) without ground-truth states.
-- **Positive-Definite Covariance Parameterizations (`akf.models.CovarianceActor`)**: Full Cholesky ($L L^\top$ with Softplus diagonal), squared/direct diagonal ablations, and bounded log-diagonal ($\exp(L_{\max}\tanh(u/L_{\max}))$) heads.
+- **Positive-Definite Covariance Parameterizations (`akf.models.CovarianceActor`)**: Full Cholesky ($`L L^\top`$ with Softplus diagonal), squared/direct diagonal ablations, and bounded log-diagonal ($`\exp(L_{\max}\tanh(u/L_{\max}))`$) heads.
 - **Differentiable Kalman Primitives (`akf.filters.kalman`)**: Single-Cholesky gain and likelihood reuse, standard vs. Joseph covariance updates, consistent right-solve diagnostics, and strict non-SPD innovation rejection (`NaN` guard).
 - **Classical Adaptive Baselines**: Oracle IEKF/UKF [6], VBAKF [7], exploratory coordinate-descent MLE (`SCDAKF`, `PSCDAKF`, `ICDAKF`, `PICDAKF`) [10], and transparently labelled approximations (`SHAKF` [3], `IAKF` [5], `VBRAKF`).
 - **21-State GNSS/INS Suite (`akf.systems.navigation`)**: Strapdown INS + ESKF supporting `driving_18d` IMU noise mapping and `direct_21d` state-space adaptation, plus a self-contained synthetic 20 s outage benchmark.
@@ -51,31 +51,31 @@ Standard Kalman filters [1] require known process and measurement noise covarian
   <img src="assets/figures/fig1_architecture.png" alt="Vector architecture diagram showing three stages: (1) Neural Covariance Actor outputting Q_k and R_k, (2) Differentiable Kalman Recursion computing innovation e_k and covariance S_k, and (3) Unsupervised Gaussian NLL Surrogate updating actor weights via TBPTT without ground-truth states" width="100%">
 </p>
 
-A lightweight MLP covariance actor $`\mathcal{F}_\theta : z_k \mapsto (Q_k, R_k)`$ (or $`z_{1:T} \mapsto (Q, R)`$ in M1) outputs positive-definite noise covariances into a differentiable Kalman recursion. Parameters $\theta$ are updated by minimizing the Gaussian innovation negative log-likelihood surrogate over a window $\mathcal{W}$:
+A lightweight MLP covariance actor $`\mathcal{F}_\theta : z_k \mapsto (Q_k, R_k)`$` (or `$`z_{1:T} \mapsto (Q, R)`$` in M1) outputs positive-definite noise covariances into a differentiable Kalman recursion. Parameters `$\theta$` are updated by minimizing the Gaussian innovation negative log-likelihood surrogate over a window `$\mathcal{W}$:
 
 $$\mathcal{L}(\theta) = \frac{1}{B}\sum_{i=1}^{B}\sum_{k \in \mathcal{W}} \frac{1}{2}\left(m\ln(2\pi) + \ln|S_k^{(i)}| + (e_k^{(i)})^\top (S_k^{(i)})^{-1} e_k^{(i)}\right),$$
 
-where $e_k = z_k - H_k \hat{x}_k^-$ and $S_k = H_k P_k^- H_k^\top + R_k$. Full derivations, exact parameter-count formulas, and 21-state GNSS/INS equations are provided in [docs/methodology.md](docs/methodology.md).
+where $`e_k = z_k - H_k \hat{x}_k^-`$ and $`S_k = H_k P_k^- H_k^\top + R_k`$. Full derivations, exact parameter-count formulas, and 21-state GNSS/INS equations are provided in [docs/methodology.md](docs/methodology.md).
 
 ## Experimental Results
 
-### 1. Lorenz-63 Unit-Noise Benchmark ($q^2 = r^2 = 1.0$, 5 Seeds, `float64`)
+### 1. Lorenz-63 Unit-Noise Benchmark ($`q^2 = r^2 = 1.0`$, 5 Seeds, `float64`)
 
 Selected key configurations (one method per row; full 16-configuration table including offline M1–M3 and SCDAKF/ICDAKF/VBRAKF is in [docs/results.md](docs/results.md)):
 
-| Regime | Method | Euclidean ARMSE (Mean ± SD) | 95% CI (Student-$t$) | Comp. ARMSE | Final $\mathrm{ALE}(Q)$ | Final $\mathrm{ALE}(R)$ |
+| Regime | Method | Euclidean ARMSE (Mean ± SD) | 95% CI (Student-$`t`$) | Comp. ARMSE | Final $`\mathrm{ALE}(Q)`$ | Final $`\mathrm{ALE}(R)`$ |
 |---|---|---:|---:|---:|---:|---:|
-| Online ($T=2000$) | Oracle UKF [6] | 1.3490 ± 0.0013 | [1.3473, 1.3507] | 0.7788 | 0.0000 | 0.0000 |
-| Online ($T=2000$) | Oracle IEKF | 1.3547 ± 0.0011 | [1.3534, 1.3560] | 0.7821 | 0.0000 | 0.0000 |
-| Online ($T=2000$) | M4 Canonical (Cholesky+SGD) † | **1.3537 ± 0.0015** | [1.3518, 1.3556] | **0.7816** | **0.0380** | **0.0085** |
-| Online ($T=2000$) | M4 Stabilized (LogDiag+Adam) † | 1.3591 ± 0.0063 | [1.3513, 1.3669] | 0.7847 | 0.0391 | 0.0292 |
-| Online ($T=2000$) | PSCDAKF [10] | 1.4450 ± 0.0065 | [1.4370, 1.4530] | 0.8343 | 0.1271 | 0.1250 |
-| Online ($T=2000$) | PICDAKF [10] | 1.5881 ± 0.0087 | [1.5774, 1.5989] | 0.9169 | 0.3981 | 0.4279 |
-| Online ($T=2000$) | VBAKF [7] | 1.6581 ± 0.0012 | [1.6566, 1.6596] | 0.9573 | — | 1.3097 |
-| Online ($T=2000$) | SHAKF (approx.) [3] | 3.3466 ± 0.1040 | [3.2175, 3.4757] | 1.9322 | 0.7593 | 0.6102 |
+| Online ($`T=2000`$) | Oracle UKF [6] | 1.3490 ± 0.0013 | [1.3473, 1.3507] | 0.7788 | 0.0000 | 0.0000 |
+| Online ($`T=2000`$) | Oracle IEKF | 1.3547 ± 0.0011 | [1.3534, 1.3560] | 0.7821 | 0.0000 | 0.0000 |
+| Online ($`T=2000`$) | M4 Canonical (Cholesky+SGD) † | **1.3537 ± 0.0015** | [1.3518, 1.3556] | **0.7816** | **0.0380** | **0.0085** |
+| Online ($`T=2000`$) | M4 Stabilized (LogDiag+Adam) † | 1.3591 ± 0.0063 | [1.3513, 1.3669] | 0.7847 | 0.0391 | 0.0292 |
+| Online ($`T=2000`$) | PSCDAKF [10] | 1.4450 ± 0.0065 | [1.4370, 1.4530] | 0.8343 | 0.1271 | 0.1250 |
+| Online ($`T=2000`$) | PICDAKF [10] | 1.5881 ± 0.0087 | [1.5774, 1.5989] | 0.9169 | 0.3981 | 0.4279 |
+| Online ($`T=2000`$) | VBAKF [7] | 1.6581 ± 0.0012 | [1.6566, 1.6596] | 0.9573 | — | 1.3097 |
+| Online ($`T=2000`$) | SHAKF (approx.) [3] | 3.3466 ± 0.1040 | [3.2175, 3.4757] | 1.9322 | 0.7593 | 0.6102 |
 
 *Bold = best non-oracle result per column; † = Neural-MLE AKF method in this repo. `Oracle IEKF` denotes the known-noise pseudo-linearized Kalman reference (`linearization="pseudo"`, matching the transition matrix of the learned filter without an iterative measurement loop; full analytic Jacobian propagation is also available in `akf.systems.lorenz`). ARMSE is the time-averaged RMSE; ALE is the diagonal base-10 average log variance error (definitions in [docs/implementation_notes.md](docs/implementation_notes.md)).*
-*Initialization note: Offline M1–M3 and online M4 Stabilized are initialized at $Q_0 = R_0 = I$, which coincides with the true covariances here. Only M4 Canonical (initialized at $0.25 I$, $\mathrm{ALE}_0 = 0.60$) tests identification from a mis-specified start in this table; the 5×5 grid (§2) evaluates mis-specified starts across all variants.*
+*Initialization note: Offline M1–M3 and online M4 Stabilized are initialized at $`Q_0 = R_0 = I`$, which coincides with the true covariances here. Only M4 Canonical (initialized at $`0.25 I`$, $`\mathrm{ALE}_0 = 0.60`$) tests identification from a mis-specified start in this table; the 5×5 grid (§2) evaluates mis-specified starts across all variants.*
 
 ### 2. 5×5 Multi-Decade Noise Grid & Statistical Consistency
 
@@ -83,9 +83,9 @@ Selected key configurations (one method per row; full 16-configuration table inc
   <img src="assets/figures/fig5_noise_grid_heatmaps.png" alt="Four-panel 5x5 noise grid heatmaps comparing Oracle IEKF reference ARMSE against relative ratios for M4 Canonical, M4 Stabilized, and PICDAKF with a shared log colorbar" width="100%">
 </p>
 
-Across 25 cells × 5 seeds (0/125 failures per method), M4 Stabilized (`LogDiag+Adam`, Joseph) reaches a median ARMSE ratio of **1.09×** (mean 1.68×) relative to the Joseph-form Oracle IEKF, versus **1.39×** for M4 Canonical, **1.54×** for PICDAKF [10], and **1.70×** for VBAKF [7] (full table in [docs/results.md](docs/results.md)). The high-$q^2$/low-$r^2$ corner remains difficult for all adaptive methods (M4 Stabilized: 3.4–10.2×).
+Across 25 cells × 5 seeds (0/125 failures per method), M4 Stabilized (`LogDiag+Adam`, Joseph) reaches a median ARMSE ratio of **1.09×** (mean 1.68×) relative to the Joseph-form Oracle IEKF, versus **1.39×** for M4 Canonical, **1.54×** for PICDAKF [10], and **1.70×** for VBAKF [7] (full table in [docs/results.md](docs/results.md)). The high-$`q^2`$/low-$`r^2`$ corner remains difficult for all adaptive methods (M4 Stabilized: 3.4–10.2×).
 
-After an initial ~10 s adaptation transient at unit noise, M4 NEES and NIS trajectories settle inside the nominal 95% $\chi^2$ diagnostic band (overall step coverage **78.1% NEES / 77.6% NIS** for M4 vs. **94.2% NEES / 94.5% NIS** for Oracle IEKF; see `fig4_nees_nis_consistency` below).
+After an initial ~10 s adaptation transient at unit noise, M4 NEES and NIS trajectories settle inside the nominal 95% $`\chi^2`$ diagnostic band (overall step coverage **78.1% NEES / 77.6% NIS** for M4 vs. **94.2% NEES / 94.5% NIS** for Oracle IEKF; see `fig4_nees_nis_consistency` below).
 
 <details>
 <summary>View State Tracking, NEES/NIS Consistency, Training Convergence & Architecture/Compute Figures</summary>
@@ -142,7 +142,7 @@ python experiments/navigation/run_synthetic_gins.py
 ## Installation
 
 - **Requirements**: Python 3.10+, PyTorch 2.1+, NumPy 1.24+, SciPy 1.11+, PyYAML, Matplotlib, Pandas.
-- **CPU-first recommendation**: For $3\times 3$ sequential Kalman recursions, multi-process CPU execution (`torch.set_num_threads(1)`) avoids per-step CUDA kernel launch latency and reaches **6.04×** higher throughput than single-stream GPU execution (`12.39 s` vs. `74.81 s` on 12 tasks, $T=500$; batched multi-trajectory GPU execution was not evaluated — see [docs/implementation_notes.md](docs/implementation_notes.md)).
+- **CPU-first recommendation**: For $`3\times 3`$ sequential Kalman recursions, multi-process CPU execution (`torch.set_num_threads(1)`) avoids per-step CUDA kernel launch latency and reaches **6.04×** higher throughput than single-stream GPU execution (`12.39 s` vs. `74.81 s` on 12 tasks, $`T=500`$; batched multi-trajectory GPU execution was not evaluated — see [docs/implementation_notes.md](docs/implementation_notes.md)).
 - **Editable install with test/lint tools**:
   ```bash
   pip install -e ".[dev]"

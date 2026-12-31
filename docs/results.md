@@ -2,32 +2,32 @@
 
 All numbers below are generated directly from verified CSV artifacts in `results/metrics/` using fixed seeds `{42, 1024, 2025, 3407, 7777}`. Throughout all tables, **bold** denotes the best non-oracle / non-reference value per regime or dataset, and `†` marks the Neural-MLE AKF methods implemented in this repository.
 
-## 1. Lorenz-63 Unit-Noise Benchmark ($q^2 = 1.0, r^2 = 1.0$, 5 Seeds)
+## 1. Lorenz-63 Unit-Noise Benchmark ($`q^2 = 1.0, r^2 = 1.0`$, 5 Seeds)
 
 Source: [`results/metrics/lorenz_unit_noise_summary.csv`](../results/metrics/lorenz_unit_noise_summary.csv)
 
-| Regime | Method | Failed | Euclidean ARMSE (Mean ± SD) | 95% CI (Student-$t$) | Comp. ARMSE | Final $\mathrm{ALE}(Q)$ | Final $\mathrm{ALE}(R)$ |
+| Regime | Method | Failed | Euclidean ARMSE (Mean ± SD) | 95% CI (Student-$`t`$) | Comp. ARMSE | Final $`\mathrm{ALE}(Q)`$ | Final $`\mathrm{ALE}(R)`$ |
 |---|---|---:|---:|---:|---:|---:|---:|
-| Offline ($T=100$) | Oracle UKF (offline test) | 0/5 | 1.3523 ± 0.0164 | [1.3319, 1.3727] | 0.7808 | 0.0000 | 0.0000 |
-| Offline ($T=100$) | Oracle IEKF (offline test) | 0/5 | 1.3599 ± 0.0163 | [1.3396, 1.3802] | 0.7851 | 0.0000 | 0.0000 |
-| Offline ($T=100$) | M1 (Cholesky+SGD, `best_val`) † | 0/5 | **1.3563 ± 0.0163** | [1.3361, 1.3766] | **0.7831** | 0.0324 | 0.0166 |
-| Offline ($T=100$) | M2 (Cholesky+SGD, `best_val`) † | 0/5 | 1.3565 ± 0.0165 | [1.3360, 1.3770] | 0.7832 | **0.0292** | **0.0142** |
-| Offline ($T=100$) | M3 (Cholesky+SGD, `best_val`) † | 0/5 | 1.3565 ± 0.0169 | [1.3356, 1.3775] | 0.7832 | 0.0303 | 0.0151 |
-| Online ($T=2000$) | Oracle UKF | 0/5 | 1.3490 ± 0.0013 | [1.3473, 1.3507] | 0.7788 | 0.0000 | 0.0000 |
-| Online ($T=2000$) | Oracle IEKF | 0/5 | 1.3547 ± 0.0011 | [1.3534, 1.3560] | 0.7821 | 0.0000 | 0.0000 |
-| Online ($T=2000$) | M4 Canonical (Cholesky+SGD) † | 0/5 | **1.3537 ± 0.0015** | [1.3518, 1.3556] | **0.7816** | **0.0380** | **0.0085** |
-| Online ($T=2000$) | M4 Stabilized (LogDiag+Adam) † | 0/5 | 1.3591 ± 0.0063 | [1.3513, 1.3669] | 0.7847 | 0.0391 | 0.0292 |
-| Online ($T=2000$) | PSCDAKF (Cheng et al., 2025) | 0/5 | 1.4450 ± 0.0065 | [1.4370, 1.4530] | 0.8343 | 0.1271 | 0.1250 |
-| Online ($T=2000$) | SCDAKF (Cheng et al., 2025) | 0/5 | 1.4600 ± 0.0041 | [1.4549, 1.4650] | 0.8429 | 0.1515 | 0.1628 |
-| Online ($T=2000$) | ICDAKF (Cheng et al., 2025) | 0/5 | 1.5263 ± 0.0030 | [1.5226, 1.5301] | 0.8812 | 0.3055 | 0.3642 |
-| Online ($T=2000$) | PICDAKF (Cheng et al., 2025) | 0/5 | 1.5881 ± 0.0087 | [1.5774, 1.5989] | 0.9169 | 0.3981 | 0.4279 |
-| Online ($T=2000$) | VBAKF (Huang et al., 2018) | 0/5 | 1.6581 ± 0.0012 | [1.6566, 1.6596] | 0.9573 | — | 1.3097 |
-| Online ($T=2000$) | VBRAKF (approx.) | 0/5 | 1.6585 ± 0.0013 | [1.6569, 1.6601] | 0.9575 | — | 1.2983 |
-| Online ($T=2000$) | SHAKF (approx.) | 0/5 | 3.3466 ± 0.1040 | [3.2175, 3.4757] | 1.9322 | 0.7593 | 0.6102 |
+| Offline ($`T=100`$) | Oracle UKF (offline test) | 0/5 | 1.3523 ± 0.0164 | [1.3319, 1.3727] | 0.7808 | 0.0000 | 0.0000 |
+| Offline ($`T=100`$) | Oracle IEKF (offline test) | 0/5 | 1.3599 ± 0.0163 | [1.3396, 1.3802] | 0.7851 | 0.0000 | 0.0000 |
+| Offline ($`T=100`$) | M1 (Cholesky+SGD, `best_val`) † | 0/5 | **1.3563 ± 0.0163** | [1.3361, 1.3766] | **0.7831** | 0.0324 | 0.0166 |
+| Offline ($`T=100`$) | M2 (Cholesky+SGD, `best_val`) † | 0/5 | 1.3565 ± 0.0165 | [1.3360, 1.3770] | 0.7832 | **0.0292** | **0.0142** |
+| Offline ($`T=100`$) | M3 (Cholesky+SGD, `best_val`) † | 0/5 | 1.3565 ± 0.0169 | [1.3356, 1.3775] | 0.7832 | 0.0303 | 0.0151 |
+| Online ($`T=2000`$) | Oracle UKF | 0/5 | 1.3490 ± 0.0013 | [1.3473, 1.3507] | 0.7788 | 0.0000 | 0.0000 |
+| Online ($`T=2000`$) | Oracle IEKF | 0/5 | 1.3547 ± 0.0011 | [1.3534, 1.3560] | 0.7821 | 0.0000 | 0.0000 |
+| Online ($`T=2000`$) | M4 Canonical (Cholesky+SGD) † | 0/5 | **1.3537 ± 0.0015** | [1.3518, 1.3556] | **0.7816** | **0.0380** | **0.0085** |
+| Online ($`T=2000`$) | M4 Stabilized (LogDiag+Adam) † | 0/5 | 1.3591 ± 0.0063 | [1.3513, 1.3669] | 0.7847 | 0.0391 | 0.0292 |
+| Online ($`T=2000`$) | PSCDAKF (Cheng et al., 2025) | 0/5 | 1.4450 ± 0.0065 | [1.4370, 1.4530] | 0.8343 | 0.1271 | 0.1250 |
+| Online ($`T=2000`$) | SCDAKF (Cheng et al., 2025) | 0/5 | 1.4600 ± 0.0041 | [1.4549, 1.4650] | 0.8429 | 0.1515 | 0.1628 |
+| Online ($`T=2000`$) | ICDAKF (Cheng et al., 2025) | 0/5 | 1.5263 ± 0.0030 | [1.5226, 1.5301] | 0.8812 | 0.3055 | 0.3642 |
+| Online ($`T=2000`$) | PICDAKF (Cheng et al., 2025) | 0/5 | 1.5881 ± 0.0087 | [1.5774, 1.5989] | 0.9169 | 0.3981 | 0.4279 |
+| Online ($`T=2000`$) | VBAKF (Huang et al., 2018) | 0/5 | 1.6581 ± 0.0012 | [1.6566, 1.6596] | 0.9573 | — | 1.3097 |
+| Online ($`T=2000`$) | VBRAKF (approx.) | 0/5 | 1.6585 ± 0.0013 | [1.6569, 1.6601] | 0.9575 | — | 1.2983 |
+| Online ($`T=2000`$) | SHAKF (approx.) | 0/5 | 3.3466 ± 0.1040 | [3.2175, 3.4757] | 1.9322 | 0.7593 | 0.6102 |
 
-> *Initialization note*: M1–M3 and M4 Stabilized are initialized at $Q_0 = R_0 = I$, which coincides with the true covariances in this unit-noise benchmark. Only **M4 Canonical** (initialized at $0.25 I$, initial $\mathrm{ALE}_0 = \log_{10} 4 \approx 0.60$) tests identification from a mis-specified start here; the 5×5 multi-decade grid (§2) evaluates identification from mis-specified starts for all variants.
+> *Initialization note*: M1–M3 and M4 Stabilized are initialized at $`Q_0 = R_0 = I`$, which coincides with the true covariances in this unit-noise benchmark. Only **M4 Canonical** (initialized at $`0.25 I`$, initial $`\mathrm{ALE}_0 = \log_{10} 4 \approx 0.60`$) tests identification from a mis-specified start here; the 5×5 multi-decade grid (§2) evaluates identification from mis-specified starts for all variants.
 
-**Summary**: Online M4 variants stay within 0.4% of Oracle IEKF and 0.8% of Oracle UKF; offline M1–M3 differ from the oracles by less than one seed standard deviation. From a $4\times$ mis-specified start ($0.25 I$), M4 Canonical reduces diagonal $\mathrm{ALE}(Q)$ and $\mathrm{ALE}(R)$ from $0.60$ to $0.038$ and $0.0085$, respectively.
+**Summary**: Online M4 variants stay within 0.4% of Oracle IEKF and 0.8% of Oracle UKF; offline M1–M3 differ from the oracles by less than one seed standard deviation. From a $`4\times`$ mis-specified start ($`0.25 I`$), M4 Canonical reduces diagonal $`\mathrm{ALE}(Q)`$ and $`\mathrm{ALE}(R)`$ from $`0.60`$ to $`0.038`$ and $`0.0085`$, respectively.
 
 ## 2. 5×5 Multi-Decade Noise Regime Grid (25 Cells × 5 Seeds)
 
@@ -42,7 +42,7 @@ Source: [`results/metrics/lorenz_noise_grid_5x5.csv`](../results/metrics/lorenz_
 | PICDAKF (Cheng et al., 2025) | 25/25 | 0/125 | 1.535× | 3.848× |
 | VBAKF (Huang et al., 2018) | 25/25 | 0/125 | 1.702× | 2.299× |
 
-Note: The high-$q^2$/low-$r^2$ corner remains difficult for all adaptive methods (M4 Stabilized: 3.4–10.2× above Oracle IEKF). Using the non-Joseph standard covariance update `(I - KH)P^-` on Oracle IEKF fails on 6/25 extreme low-$r^2$/high-$q^2$ cells (30/125 runs), showing why Joseph stabilization is essential in ill-conditioned corners.
+Note: The high-$`q^2`$/low-$`r^2`$ corner remains difficult for all adaptive methods (M4 Stabilized: 3.4–10.2× above Oracle IEKF). Using the non-Joseph standard covariance update `(I - KH)P^-` on Oracle IEKF fails on 6/25 extreme low-$`r^2`$/high-$`q^2`$ cells (30/125 runs), showing why Joseph stabilization is essential in ill-conditioned corners.
 
 ## 3. Architecture Sensitivity Ablation (5 Seeds, Online M4)
 
@@ -86,7 +86,7 @@ Sources: [`results/metrics/gins_synthetic_summary.csv`](../results/metrics/gins_
 | i2Nav-WHU D3 (736 s, 56 s outage, 5 m gate) | PICDAKF (port) | 15.87 | 90.46 | 6.14 | 92.05 | 1.24 / 3.56 / 0.26 | 9.99 |
 | i2Nav-WHU D3 (736 s, 56 s outage, 5 m gate) | VBAKF (port) | 45.97 | 179.29 | 9.29 | 185.32 | 3.33 / 6.99 / 0.49 | 21.19 |
 
-## 5. Compute Scaling Benchmark (12 Online M4 Tasks, $N=100, T=500$, `float64`)
+## 5. Compute Scaling Benchmark (12 Online M4 Tasks, $`N=100, T=500`$, `float64`)
 
 Source: [`results/metrics/lorenz_compute_benchmark.csv`](../results/metrics/lorenz_compute_benchmark.csv)
 
@@ -100,4 +100,4 @@ Measured on an idle local workstation (Intel Core Ultra 9 275HX, 32 GB RAM, NVID
 | CPU (12 workers) | 12 | 12 | 13.91 | 0.86 | 5.38× |
 | GPU (RTX 5080 Laptop GPU, 1 stream) | 1 | 12 | 74.81 | 0.16 | 1.00× |
 
-Because sequential $3\times 3$ Kalman recursions launch thousands of tiny dependent kernels per trajectory, 4-worker CPU parallelism outperforms single-stream GPU execution by **6.04×** (`12.39 s` vs. `74.81 s`, measured end-to-end including per-task Lorenz trajectory synthesis). Batched multi-trajectory GPU execution across independent runs was not evaluated.
+Because sequential $`3\times 3`$ Kalman recursions launch thousands of tiny dependent kernels per trajectory, 4-worker CPU parallelism outperforms single-stream GPU execution by **6.04×** (`12.39 s` vs. `74.81 s`, measured end-to-end including per-task Lorenz trajectory synthesis). Batched multi-trajectory GPU execution across independent runs was not evaluated.
