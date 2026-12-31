@@ -87,10 +87,10 @@ Run Level 3 first. The next commands add the confirmatory and robustness experim
 ```sh
 python experiments/lorenz/run_multiseed_stats.py --config configs/lorenz/multiseed_30.yaml --workers 5 --out-dir outputs/repro/results/metrics
 python experiments/lorenz/run_init_robustness.py --config configs/lorenz/init_robustness.yaml --workers 5 --out-dir outputs/repro/results/metrics
-python experiments/navigation/tune_nav_baselines.py --workers 4 --out-dir outputs/repro/results/metrics
-python experiments/navigation/run_synthetic_gins.py --config configs/navigation/synthetic_demo.yaml --tuned-config outputs/repro/results/metrics/tuned_baselines.yaml --out-dir outputs/repro/results/metrics
+python experiments/navigation/tune_nav_baselines.py --workers 4 --out-csv outputs/repro/results/metrics/gins_baseline_tuning.csv --out-yaml outputs/repro/configs/navigation/tuned_baselines.yaml
+python experiments/navigation/run_synthetic_gins.py --config configs/navigation/synthetic_demo.yaml --tuned-config outputs/repro/configs/navigation/tuned_baselines.yaml --out-dir outputs/repro/results/metrics
 python scripts/download_i2nav_data.py --subset d2_d3 --out-dir data/raw/i2nav
-python experiments/navigation/run_i2nav_gins.py --config configs/navigation/i2nav_datasets.yaml --tuned-config outputs/repro/results/metrics/tuned_baselines.yaml --data-dir data/raw/i2nav --datasets D2 D3 --run-gate-ablation --out-dir outputs/repro/results/metrics
+python experiments/navigation/run_i2nav_gins.py --config configs/navigation/i2nav_datasets.yaml --tuned-config outputs/repro/configs/navigation/tuned_baselines.yaml --data-dir data/raw/i2nav --datasets D2 D3 --run-gate-ablation --out-dir outputs/repro/results/metrics
 python scripts/verify_reproducibility.py --repo-root outputs/repro --check-metrics
 ```
 
@@ -108,10 +108,18 @@ typst compile assets/figures/fig1_architecture.typ assets/figures/fig1_architect
 
 ### What to compare
 
-1. [Confirmatory blocks](../configs/lorenz/multiseed_30.yaml) use seeds 101–130 with offsets of 10,000 for offline data and 20,000 for actor initialization. The runner and the noise grid inherit defaults from the pilot YAML. Expect 600 raw rows, 20 summaries and 18 paired comparisons. The two single-stream variants and two matched references score the same first ten trajectories per seed.
+1. [Confirmatory blocks](../configs/lorenz/multiseed_30.yaml) use seeds 101–130 with offsets of 10,000 for offline data and 20,000 for actor initialization. The runner and the noise grid inherit defaults from the pilot YAML. Expect 600 raw rows, 20 summaries and 18 paired comparisons. The two single-stream variants and two matched references score the same first ten trajectories per seed. The runner also generates [lorenz_propagator_controls_30seed.csv](../results/metrics/lorenz_propagator_controls_30seed.csv) (propagator/linearization controls) unless `--skip-propagator-controls` is passed.
 2. [Initialization robustness](../configs/lorenz/init_robustness.yaml) fixes $`q^2=r^2=1`$ and crosses five process and five measurement starting scales. Expect 875 raw rows and 175 method–cell summaries. Check the failure counts and all three attainment criteria in [results](results.md).
 3. [Validation tuning](../experiments/navigation/tune_nav_baselines.py) generates 66 candidates on seed 101, with a 60–85 s outage on a 150 s trajectory. Compare the four selected `candidate_id` values in the regenerated YAML with the frozen file before interpreting the navigation scores.
-4. [D2 and D3](../configs/navigation/i2nav_datasets.yaml) use 353 s and 736 s windows. The combined summary has 28 rows. The D3 sweep adds 18 rows for six methods with no gate, a 5.0 m gate and a 2.0 m gate. The main D3 evaluation uses 5.0 m.
+4. [D2 and D3](../configs/navigation/i2nav_datasets.yaml) use 353 s and 736 s windows. The combined summary has 30 rows (15 D2 + 15 D3, including the `M4 (21d, r0=0.25)` diagnostic control). The D3 sweep adds 18 rows for six methods with no gate, a 5.0 m gate and a 2.0 m gate. The main D3 evaluation uses 5.0 m.
+
+`tune_nav_baselines.py` lets `--out-dir` override both `--out-csv` and `--out-yaml`, so the Level 4 block passes explicit `--out-csv` and `--out-yaml` paths to write the frozen YAML to `outputs/repro/configs/navigation/tuned_baselines.yaml`. Both navigation runners read that regenerated file via `--tuned-config`, and `verify_reproducibility.py --repo-root outputs/repro --check-metrics` checks `gins_baseline_tuning.csv` against that exact `<repo-root>/configs/navigation/tuned_baselines.yaml` location.
+
+If a Level 4 rerun is promoted into the repository archive (or used to refresh archived metrics in `results/metrics/`), regenerate [reproducibility_manifest.json](../results/metrics/reproducibility_manifest.json) from the repository root afterwards:
+
+```sh
+python scripts/verify_reproducibility.py --repo-root . --write-manifest
+```
 
 Compare rows by method, regime, seed and grid coordinates or dataset as applicable. The output-directory check verifies internal consistency. Compare the new metrics with the [published tables](results.md) separately. Timing fields and parallel output ordering can differ.
 

@@ -20,8 +20,8 @@ This PyTorch implementation of adaptive Kalman filtering learns process and meas
 
 - **Lorenz-63** · Across 30 seeds, M4 Canonical averages 1.3534 Euclidean ARMSE, 0.09% below known-noise IEKF (1.3546).
 - **Initialization** · M4 LogDiag+Adam completes all 125 runs across 0.01×–100× starting scales; 16/125 stay within tolerance after first attainment.
-- **Single-stream adaptation** · With a separate network per matched stream ($`N=10`$), M4 LogDiag+Adam scores 1.3480 ARMSE (+0.33% vs. IEKF, −6.08% vs. PSCDAKF).
-- **Navigation** · M4 (21d) leads synthetic data (0.391 m) and adaptive methods on gated D3 (5.14 m; 4.09 m with `r0=0.25`, and 0.851 m on D2 vs. tuned PICDAKF's 1.022 m under default `0.05^2`).
+- **Single-stream adaptation** · With a separate network per matched stream ($`N=10`$), M4 LogDiag+Adam scores 1.3480 ARMSE (+0.33% vs. IEKF, −6.08% vs. PSCDAKF; `N = 10` batch lowers RMSE ~0.8% via `sqrt` concavity).
+- **Navigation** · Under the common `r_0 = 0.25` prior shared with tuned classical baselines, a diagnostic `M4 (21d, r0=0.25)` control reaches 0.851 m on D2 and 4.09 m on gated D3 (vs. default `0.05^2` M4 `1.066 m` / `5.14 m` and tuned PICDAKF `1.022 m` / `6.06 m`), though fixed `KF(Mis-100x)` remains lowest on gated D3 (`3.11 m`) and all navigation results are single-route (`n = 1`) evaluations.
 
 ## Quick Start
 
@@ -75,7 +75,7 @@ The Lorenz-63 runs [2] use seeds 101–130, $`q^2=r^2=1`$, $`N=100`$ trajectorie
 | VBAKF [5] | 1.6577 ± 0.0015 | [1.6571, 1.6582] | +22.38% |
 | SHAKF [3] | 3.3167 ± 0.0590 | [3.2947, 3.3387] | +144.85% |
 
-Oracle IEKF and UKF are known-noise approximations, not theoretical optima. M4 Canonical initializes at $`0.25I_3`$ and Stabilized at $`I_3`$. [Paired differences](results/metrics/lorenz_unit_noise_paired_stats.csv) place Canonical within ±0.5% of IEKF (descriptive point-estimate margin, not equivalence). On matched streams ($`N=10, B=1`$), M4 LogDiag+Adam scores 1.3480 vs. 1.3436 for IEKF (+0.33%) and 1.4353 for PSCDAKF (−6.08%). [Offline M1–M3](docs/results.md)
+Oracle IEKF and UKF are known-noise approximations, not theoretical optima; **bold** marks the lowest adaptive ARMSE, though Oracle UKF (`1.3488`) is lower. M4 Canonical initializes at $`0.25I_3`$ and Stabilized at $`I_3`$; [paired differences](results/metrics/lorenz_unit_noise_paired_stats.csv) lie within ±0.5% of IEKF (point-estimate margin, not equivalence). On matched single-stream runs ($`N=10, B=1`$), M4 LogDiag+Adam scores 1.3480 vs. IEKF 1.3436 (+0.33%) and PSCDAKF 1.4353 (−6.08%)—smaller batch $`N=10`$ shifts sample RMSE downward ~0.8% via `sqrt` concavity (Oracle IEKF `1.3436` vs. `1.3546` at $`N=100`$). [Offline M1–M3](docs/results.md)
 
 ### Robustness to mis-specified initialization
 
@@ -107,17 +107,17 @@ A disjoint synthetic validation run (seed 101) froze [baseline settings](configs
 | KF(Mis-Asym) | 2.522 | 3.238 | 30.81 |
 | KF(Mis-I) | 487.116 | 69.121 | 3,641.05 |
 | M4 (21d) | **0.391** | 1.066 | 5.14 |
-| M4 (21d, r0=0.25) | — | **0.851** | **4.09** |
+| M4 (21d, r0=0.25) | — | 0.851 | 4.09 |
 | M4 (18d) | 0.512 | 1.567 | 12.76 |
 | PICDAKF (tuned) | 0.843 | 1.022 | 6.06 |
 | VBAKF (tuned) | 0.883 | 1.296 | 7.29 |
 | SHAKF (tuned) | 5.738 | 12.215 | 232.56 |
 
-**Bold** marks the lowest adaptive RMSE (Synthetic uses `init_r_scale=0.16`, hence `—` for `r0=0.25`). `Mis-100x` scales both $`Q,R`$ by 100×, `Mis-Asym` shifts $`Q/R`$ by $`10^4\times`$ ($`100Q, 0.01R`$), and `Mis-I` uses identity matrices.
+**Bold** marks lowest adaptive RMSE on Synthetic. Unbolded `M4 (21d, r0=0.25)` is a diagnostic common-prior control sharing tuned PICDAKF/VBAKF's `r0=0.25` prior (`—` on Synthetic: `init_r_scale=0.16`), not an overall winner—fixed `KF(Mis-100x)` hits `3.11 m` on gated D3. `Mis-100x` scales $`Q,R`$ by 100×, `Mis-Asym` shifts $`Q/R`$ by $`10^4\times`$ ($`100Q, 0.01R`$), `Mis-I` uses identity matrices.
 
-- **D2 (353 s)** · With the default `0.05^2` RTK prior, `M4 (21d)` scores 1.066 m vs. 1.022 m for tuned PICDAKF and 1.023 m for `KF(Ref)`. Under the exact same `r0=0.25` prior as tuned `PICDAKF`/`VBAKF`, `M4 (21d, r0=0.25)` drops to **0.851 m**, beating both `KF(Ref)` and tuned classical baselines (showing `0.05^2` was overconfident).
-- **D3 (736 s)** · With the 5 m gate, `M4 (21d)` scores 5.14 m in 41.6 s (**4.09 m** in 49.5 s with `r0=0.25`, beating `KF(Ref)`'s 4.52 m) vs. 6.06 m in 109.7 s for tuned PICDAKF (`KF(Mis-100x)` hits 3.11 m). During outages/rejections, pure INS propagates and M4 freezes covariance updates until the next accepted fix. [Removing the gate](results/metrics/gins_d3_gate_ablation.csv) brings default `M4 (21d)` and tuned PICDAKF to 3.73 m.
-- **Practical selection** · Prefer `M4 LogDiag+Adam` on the Lorenz initialization grid (`0/125` failures across 0.01×–100× starts) and `M4 (21d)` for 21-state navigation, `M4 Canonical` for near-unit Lorenz state estimation, and validation-tuned `PICDAKF`/`VBAKF` for classical non-neural baselines.
+- **D2 (353 s)** · With default `0.05^2` prior, `M4 (21d)` scores 1.066 m vs. tuned PICDAKF 1.022 m and `KF(Ref)` 1.023 m. Under the shared `r0=0.25` prior, this route-specific common-prior diagnostic reaches 0.851 m on D2—an RMSE reduction under matched prior on this route, not formal proof of statistical covariance calibration.
+- **D3 (736 s)** · With the 5 m gate, `M4 (21d)` scores 5.14 m in 41.6 s vs. 6.06 m in 109.7 s for tuned PICDAKF; the `r0=0.25` diagnostic reaches 4.09 m in 49.5 s (vs. `KF(Ref)` 4.52 m), but fixed `KF(Mis-100x)` remains lowest at 3.11 m and `r0=0.25` is absent from the gate sweep. During outages/rejections, pure INS propagates and M4 freezes covariance updates. [Removing the gate](results/metrics/gins_d3_gate_ablation.csv) brings default `M4 (21d)` and tuned PICDAKF to 3.73 m.
+- **Practical selection** · Prefer `M4 LogDiag+Adam` on the Lorenz initialization grid (`0/125` failures across 0.01×–100× starts) and `M4 Canonical` for near-unit Lorenz estimation. For 21-state navigation, `M4 (21d)` leads default-prior adaptive runs only on the tested routes and gate settings (synthetic and D3 5 m gate with default `0.05^2` prior); tuned `PICDAKF`/`VBAKF` are the non-neural choices.
 
 ## Reproducing Experiments (Levels 1–4)
 
@@ -143,7 +143,7 @@ python scripts/download_i2nav_data.py --subset d2_d3 --out-dir data/raw/i2nav
 python experiments/navigation/run_i2nav_gins.py --datasets D2 D3 --run-gate-ablation --out-dir outputs/nav
 ```
 
-[CI](.github/workflows/ci.yml) runs Ruff, 87 pytest checks, smoke tests, archive checks and Figs. 2–10 regeneration on Ubuntu and Windows.
+[CI](.github/workflows/ci.yml) runs Ruff, 101 pytest checks, smoke tests, archive checks and Figs. 2–10 regeneration on Ubuntu and Windows.
 
 ## Documentation & Repository Layout
 
@@ -157,15 +157,7 @@ python experiments/navigation/run_i2nav_gins.py --datasets D2 D3 --run-gate-abla
 | [Limitations](docs/limitations.md) | Assumptions and failure cases |
 
 ```text
-src/akf/          # filters, models, systems, training, metrics
-configs/          # protocols & frozen settings
-examples/         # quickstart demo
-experiments/      # Lorenz & GNSS/INS runners
-scripts/          # download, verify, plot
-tests/            # pytest suite
-docs/             # guides
-results/metrics/  # CSV, JSON, NPZ
-assets/figures/   # PNG, SVG, PDF, Typst
+src/akf/ · configs/ · examples/ · experiments/ · scripts/ · tests/ · docs/ · results/metrics/ · assets/figures/
 ```
 
 ## Key Limitations

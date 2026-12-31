@@ -12,7 +12,7 @@ The [confirmatory protocol](../configs/lorenz/multiseed_30.yaml) uses seeds **10
 - **Matched** uses the first ten of those trajectories per seed. Each M4 stream starts with a fresh actor and optimizer ($`B=1`$). Posteriors are stacked for scoring against Oracle IEKF and PSCDAKF on exactly the same $`N=10`$ streams.
 - **Offline** uses the 15 held-out trajectories of length 100 from each 70/15/15 split. M1–M3 use Cholesky+SGD and validation-NLL checkpoint selection.
 
-Oracle IEKF and UKF use known noise covariances. Both approximate nonlinear filtering, so neither provides a theoretical optimality upper bound. Differences between the matched and 100-trajectory rows also reflect the evaluation sample size.
+Oracle IEKF and UKF use known noise covariances. Both approximate nonlinear filtering, so neither provides a theoretical optimality upper bound. Differences between the matched and 100-trajectory rows also reflect the evaluation sample size (the smaller $`N=10`$ batch shifts sample RMSE downward by ~0.8% via `sqrt` concavity: Oracle IEKF `1.3436` vs. `1.3546`).
 
 | Set | Method | Euclidean ARMSE ± SD | 95% CI | Component ARMSE | Final ALE(Q) | Final ALE(R) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
@@ -44,7 +44,7 @@ To isolate whether the `0.42%` gap between `Oracle UKF` (`1.348844`) and `Oracle
 | Online Reference / Control | Propagator / Linearization | Euclidean ARMSE ± SD | Note |
 | --- | --- | ---: | --- |
 | Oracle UKF (default) | `expm` / sigma-point | 1.348844 ± 0.001511 | Baseline UKF |
-| Oracle UKF (Taylor-5) | `taylor5` / sigma-point | 1.348844 ± 0.001511 | Identical to 6 decimals (max $`|\Delta| < 10^{-7}`$) — zero propagator advantage |
+| Oracle UKF (Taylor-5) | `taylor5` / sigma-point | 1.348844 ± 0.001511 | Identical to 6 decimals (max $`\lvert \Delta \rvert < 10^{-7}`$) — zero propagator advantage |
 | Oracle EKF (Full Jacobian) | `taylor5` / full analytic Jacobian | 1.348845 ± 0.001511 | Matches UKF; shows the 0.42% gap vs `Oracle IEKF` (`1.354559`) is linearization, not `expm` |
 
 ### 1.2 Paired statistical inference
@@ -77,7 +77,7 @@ Both tests are two-sided. Holm–Bonferroni adjustment is applied separately to 
 Both adjusted tests detect differences at the 5% level in all 18 comparisons, yet **9 of 18** point estimates lie inside the practical margin. For example, pooled M4 SGD is 0.0888% below IEKF and 0.3345% above UKF. The small between-seed spread of paired differences can produce a large standardized effect even for a small ARMSE change. On the matched streams, M4 Adam is 0.3325% above IEKF and 6.0817% below PSCDAKF.
 
 ![Paired 30-seed Lorenz ARMSE differences vs Oracle IEKF and D3 GNSS quality-gate sensitivity](../assets/figures/fig10_multiseed_and_gate.png)
-*Fig. 10. (a) Paired 30-seed ARMSE percentage differences with normalized BCa 95% CIs relative to Oracle IEKF; (b) i2Nav-WHU D3 receiver quality-gate sensitivity (detailed in Section 6).*
+*Fig. 10. (a) Paired 30-seed ARMSE percentage differences with normalized BCa 95% CIs relative to Oracle IEKF; (b) i2Nav-WHU D3 receiver quality-gate sensitivity (detailed in Section 6). `SHAKF (tuned)` (`53.6–232.6 m`) is omitted from panel (b) for y-axis legibility.*
 
 ### 1.3 Historical v1.0.0 five-seed pilot
 
@@ -109,7 +109,7 @@ The [pilot summary](../results/metrics/lorenz_unit_noise_summary.csv) retains th
 *Fig. 4. Seed-42 consistency diagnostics: (a) NEES and (b) NIS 95% $`\chi^2`$ coverage, (c) $`x_1`$ innovation autocorrelation, and (d) 2D posterior 95% covariance ellipses.*
 
 ![Offline M1-M3 validation loss and online M4 covariance and ARMSE convergence](../assets/figures/fig6_m1_m4_and_training.png)
-*Fig. 6. (a) Offline M1–M3 validation NLL trajectories, (b) online M4 Canonical diagonal $`Q/R`$ variance estimates from $`0.25I_3`$, and (c) cumulative online ARMSE.*
+*Fig. 6. Single-seed results (`seed 42`): (a) Offline M1–M3 validation NLL trajectories, (b) online M4 Canonical diagonal $`Q/R`$ variance estimates from $`0.25I_3`$, and (c) cumulative online ARMSE.*
 
 ## 2. Mis-specified initialization robustness (5×5 $`(\alpha,\beta)`$ grid, fixed $`q^2=r^2=1`$, matched starts)
 
@@ -246,7 +246,7 @@ Neural-AKF M4 (21d) has the lowest full-trajectory error in the [synthetic resul
 
 ### i2Nav-WHU D2 (353 s, multiple outages)
 
-In the [public-data results](../results/metrics/gins_i2nav_summary.csv), with the default `0.05^2` RTK measurement prior (`init_r_scale=0.05**2`), tuned PICDAKF narrowly leads D2 at **1.022 m**, followed by KF(Ref) at **1.023 m** and M4 (21d) at **1.066 m**. When given the **exact same `r0 = 0.25` initial measurement variance prior** as validation-tuned `PICDAKF` and `VBAKF`, `Neural-AKF M4 (21d, r0=0.25)` improves substantially to **0.851 m** (outperforming both `KF(Ref)` and all tuned classical baselines), confirming that the original `0.05^2` RTK prior was overconfident rather than an unfair advantage.
+In the [public-data results](../results/metrics/gins_i2nav_summary.csv), with the default `0.05^2` RTK measurement prior (`init_r_scale=0.05**2`), tuned PICDAKF narrowly leads D2 at **1.022 m**, followed by KF(Ref) at **1.023 m** and M4 (21d) at **1.066 m**. As a route-specific common-prior diagnostic given the **exact same `r0 = 0.25` initial measurement variance prior** as validation-tuned `PICDAKF` and `VBAKF`, `Neural-AKF M4 (21d, r0=0.25)` reaches **0.851 m** on this D2 route (below `KF(Ref)` and the tuned classical baselines). This demonstrates route-specific prior sensitivity under matched settings, not proof of statistical miscalibration in the default `0.05^2` RTK prior: improved trajectory RMSE alone does not establish covariance calibration without innovation-consistency analysis (e.g., NEES/NIS).
 
 | Method | `pos_3d` | `outage_pos_3d` | `recovery_pos_3d` | `peak_pos_3d` | `elapsed_sec` |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -268,7 +268,7 @@ In the [public-data results](../results/metrics/gins_i2nav_summary.csv), with th
 
 ### i2Nav-WHU D3 (736 s, 56 s outage, 5.0 m gate)
 
-With the default `0.05^2` RTK prior, M4 (21d) leads the adaptive methods at **5.138 m in 41.6 s**, followed by tuned PICDAKF at **6.060 m in 109.7 s** and tuned VBAKF at **7.294 m**. Under the common `r0 = 0.25` prior shared with tuned `PICDAKF`/`VBAKF`, `Neural-AKF M4 (21d, r0=0.25)` improves further to **4.090 m in 49.5 s**, outperforming both `KF(Ref)` (`4.522 m`) and all tuned classical baselines (`KF(Mis-100x)` remains lower at `3.109 m`).
+With the default `0.05^2` RTK prior, M4 (21d) leads the adaptive methods at **5.138 m in 41.6 s**, followed by tuned PICDAKF at **6.060 m in 109.7 s** and tuned VBAKF at **7.294 m**. Under the common `r0 = 0.25` prior shared with tuned `PICDAKF`/`VBAKF`, the route-specific diagnostic control `Neural-AKF M4 (21d, r0=0.25)` improves to **4.090 m in 49.5 s**, below `KF(Ref)` (`4.522 m`) and the tuned classical baselines on this route; however, fixed `KF(Mis-100x)` remains lowest on gated D3 at `3.109 m` (`3.11 m`). As above, trajectory RMSE changes under a common prior are diagnostic and do not by themselves prove statistical calibration.
 
 | Method | `pos_3d` | `outage_pos_3d` | `recovery_pos_3d` | `peak_pos_3d` | `elapsed_sec` |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -304,4 +304,4 @@ The [gate sweep](../results/metrics/gins_d3_gate_ablation.csv) varies the maximu
 | PICDAKF (tuned) | 3.73 | 6.06 | 8.53 |
 | SHAKF (tuned) | 91.47 | 232.56 | 53.62 |
 
-All six methods improve without gating relative to the default 5.0 m gate. Ungated M4 (21d) and tuned PICDAKF tie at **3.73 m** to two decimals (3.73147 and 3.73067 m, respectively). SHAKF performs best at 2.0 m among its three settings. This sensitivity limits conclusions about rankings and gate selection on other recordings.
+All six methods improve without gating relative to the default 5.0 m gate. The diagnostic `M4 (21d, r0=0.25)` control is not included in the D3 gate sweep. Ungated M4 (21d) and tuned PICDAKF tie at **3.73 m** to two decimals (3.73147 and 3.73067 m, respectively). SHAKF performs best at 2.0 m among its three settings. This sensitivity limits conclusions about rankings and gate selection on other recordings.
