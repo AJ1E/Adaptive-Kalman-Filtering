@@ -1,0 +1,22 @@
+# Self-contained synthetic 21-state GNSS/INS benchmark (zero external download required)
+synthetic:
+  duration_s: 120.0
+  imu_hz: 50.0
+  gnss_hz: 1.0
+  outage_window: [50.0, 70.0]
+  gnss_pos_std_m: [0.35, 0.35, 0.55]
+  seed: 42
+
+neural_m4:
+  mode: M4
+  epochs: 1
+  window: 10
+  lr: 0.005
+  hidden_dims: [32, 32]
+  parameterization: log_diag
+  q_mode: driving_18d
+  q_discretization: endpoint
+  joseph: true
+  # null activates physically scaled 7-block default variances in NeuralGINSFilter
+  init_q_scale: null
+  init_r_scale: 0.16

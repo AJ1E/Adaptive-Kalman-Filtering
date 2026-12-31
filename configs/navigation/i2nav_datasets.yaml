@@ -1,0 +1,81 @@
+# Public i2Nav-WHU GNSS/INS dataset configurations (datasets downloaded via scripts/download_i2nav_data.py)
+default_adis: &adis
+  arw: 0.1
+  vrw: 0.1
+  gb_std: 50
+  ab_std: 50
+  gs_std: 1000
+  as_std: 1000
+  corr_time: 1
+
+datasets:
+  D1:
+    name: KF-GINS Leador-A15 (Open-sky, 3363 s)
+    imu: kf-gins/Leador-A15.txt
+    gnss: kf-gins/GNSS-RTK.txt
+    truth: kf-gins/truth.nav
+    window: [456300, 459663]
+    initial_position: [30.4447873701, 114.4718632047, 20.899]
+    initial_velocity: [0, 0, 0]
+    initial_attitude: [0.85421502, -2.03480295, 185.70235133]
+    position_std: [0.005, 0.004, 0.008]
+    velocity_std: [0.003, 0.004, 0.004]
+    attitude_std: [0.003, 0.003, 0.023]
+    lever_body: [0.136, -0.301, -0.184]
+    imu_noise:
+      arw: 0.003
+      vrw: 0.03
+      gb_std: 0.027
+      ab_std: 15
+      gs_std: 300
+      as_std: 300
+      corr_time: 4
+  D2:
+    name: KF-GINS-Matlab Dataset 2 ADIS16465 (Multi-outage up to 28 s, 353 s)
+    imu: matlab/dataset2/ADIS16465.txt
+    gnss: matlab/dataset2/GNSS-POSVEL.txt
+    truth: matlab/dataset2/truth.nav
+    window: [116454, 116807]
+    initial_position: [30.5284623915, 114.3557363038, 21.019]
+    initial_velocity: [0, 0, 0]
+    initial_attitude: [-0.23, 0.24, 179.5]
+    position_std: [0.1, 0.1, 0.1]
+    velocity_std: [0.05, 0.05, 0.05]
+    attitude_std: [0.2, 0.2, 0.5]
+    lever_body: [-0.37, 0.008, 0.353]
+    imu_noise: *adis
+  D3:
+    name: KF-GINS-Matlab Dataset 3 ADIS16465 (56 s GNSS outage, 736 s)
+    imu: matlab/dataset3/ADIS16465.txt
+    gnss: matlab/dataset3/GNSS-POS.txt
+    truth: matlab/dataset3/truth.nav
+    window: [292460, 293196]
+    initial_position: [30.5285037471, 114.3556962503, 21.091]
+    initial_velocity: [0, 0, 0]
+    initial_attitude: [0.25, 0.16, 175.6]
+    position_std: [0.1, 0.1, 0.2]
+    velocity_std: [0.1, 0.1, 0.1]
+    attitude_std: [0.1, 0.1, 0.5]
+    lever_body: [-0.37, 0.008, 0.353]
+    quality_max_m: 5.0
+    imu_noise: *adis
+  D4:
+    # Manual download from https://github.com/i2Nav-WHU/awesome-gins-datasets (not bundled in download_i2nav_data.py)
+    name: Awesome-GINS ADIS16465 (Causal alignment, 1615 s)
+    imu: awesome/ADIS16465/ADIS16465.txt
+    gnss: awesome/GNSS_RTK.pos
+    truth: awesome/ADIS16465/truth.nav
+    window: [357473.0071, 359089]
+    causal_alignment: true
+    position_std: [0.1, 0.1, 0.1]
+    velocity_std: [0.05, 0.05, 0.05]
+    attitude_std: [1.0, 1.0, 5.0]
+    lever_body: [-0.073, 0.302, 0.087]
+    imu_noise:
+      arw: 0.1
+      vrw: 0.1
+      gb_std: 25
+      ab_std: 200
+      gs_std: 1000
+      as_std: 1000
+      corr_time: 1

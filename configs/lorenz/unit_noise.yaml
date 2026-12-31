@@ -1,0 +1,48 @@
+# Unit-noise (q^2 = 1.0, r^2 = 1.0) Lorenz benchmark across 5 fixed seeds
+system:
+  name: lorenz
+  dt: 0.02
+  taylor_order: 5
+  discretization: expm
+  q2: 1.0
+  r2: 1.0
+  seeds: [42, 1024, 2025, 3407, 7777]
+  dtype: float64
+
+offline:
+  num_traj: 100
+  split: [70, 15, 15]
+  seq_len: 100
+  epochs: 500
+  hidden_dims: [32, 32]
+  parameterization: cholesky
+  optimizer: sgd
+  lr: 0.01
+  m3_window_size: 20
+  init_scheme: unit_cov
+  backbone_gain: 0.01
+  head_std: 0.001
+  eps: 0.0
+  loss_reduction: sum
+  checkpoint_selection: best_val
+
+online:
+  num_traj: 100
+  seq_len: 2000
+  hidden_dims: [32, 32]
+  window_size: 5
+  canonical_cholesky_sgd:
+    parameterization: cholesky
+    optimizer: sgd
+    lr: 0.01
+    init_q_scale: 0.25
+    init_r_scale: 0.25
+    eps: 0.0
+  stabilized_log_diag_adam:
+    parameterization: log_diag
+    optimizer: adam
+    lr: 0.02
+    init_q_scale: 1.0
+    init_r_scale: 1.0
+    joseph: true
+    symmetrize: true

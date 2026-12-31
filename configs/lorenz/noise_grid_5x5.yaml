@@ -1,0 +1,16 @@
+# 5x5 multi-decade noise grid configuration for Lorenz online & offline benchmarks
+system:
+  name: lorenz
+  dt: 0.02
+  taylor_order: 5
+  discretization: expm
+  r2_values: [0.001, 0.01, 0.1, 1.0, 10.0]
+  q2_values: [0.001, 0.01, 0.1, 1.0, 10.0]
+  seeds: [42, 1024, 2025, 3407, 7777]
+  dtype: float64
+
+online:
+  num_traj: 50
+  seq_len: 1000
+  window_size: 5
+  hidden_dims: [32, 32]
