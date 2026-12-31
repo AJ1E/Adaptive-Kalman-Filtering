@@ -145,7 +145,7 @@
     "armse_eucl_ci95_high": 1.6596336143378965,
     "armse_comp_mean": 0.957316400803226,
     "median_rmse_mean": 1.6627526634074346,
-    "final_ale_q_mean": NaN,
+    "final_ale_q_mean": null,
     "final_ale_r_mean": 1.3097086467316668,
     "mean_elapsed_sec": 11.35390020001214
   },
@@ -160,7 +160,7 @@
     "armse_eucl_ci95_high": 1.6600931471955285,
     "armse_comp_mean": 0.9575362101579697,
     "median_rmse_mean": 1.663057709559581,
-    "final_ale_q_mean": NaN,
+    "final_ale_q_mean": null,
     "final_ale_r_mean": 1.2983189954928906,
     "mean_elapsed_sec": 17.0437883400009
   },

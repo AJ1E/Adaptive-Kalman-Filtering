@@ -1,0 +1,22 @@
+# Confirmatory blocks. Model and optimizer defaults inherit unit_noise.yaml.
+system:
+  q2: 1.0
+  r2: 1.0
+  seeds: [101, 102, 103, 104, 105, 106, 107, 108, 109, 110,
+          111, 112, 113, 114, 115, 116, 117, 118, 119, 120,
+          121, 122, 123, 124, 125, 126, 127, 128, 129, 130]
+offline:
+  seed_offset: 10000
+  num_traj: 100
+  seq_len: 100
+  split: [70, 15, 15]
+  epochs: 500
+online:
+  num_traj: 100
+  seq_len: 2000
+  single_stream_count: 10
+actor_seed_offset: 20000
+statistics:
+  practical_margin_pct: 0.5
+  n_resamples: 20000
+  seed: 42

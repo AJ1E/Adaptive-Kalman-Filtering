@@ -1,0 +1,80 @@
+# Unified colorblind-safe + grayscale-distinguishable visual specification
+# Shared across all quantitative figures (Figs. 2-10), architecture schematic (Fig. 1),
+# and standalone scripts/generate_figures.py.
+
+typography:
+  font_family: sans-serif
+  sans_serif: ["DejaVu Sans", "Arial", "Helvetica"]
+  mathtext_fontset: stixsans
+  base_size_pt: 8.8
+  title_size_pt: 9.8
+  label_size_pt: 8.8
+  tick_size_pt: 8.0
+  legend_size_pt: 7.6
+
+palette:
+  # Ground truth & observations
+  truth: "#111827"
+  observation: "#94A3B8"
+
+  # Known-noise / nominal references
+  oracle_ukf: "#0284C7"
+  oracle_iekf: "#0F766E"
+  kf_ref: "#0F766E"
+
+  # Neural-MLE AKF methods (this repository)
+  m4: "#DC2626"              # M4 Canonical (Cholesky+SGD)
+  m4_canonical: "#DC2626"
+  m4_stabilized: "#1D4ED8"   # M4 Stabilized (LogDiag+Adam) & M4 (21d)
+  m4_21d: "#1D4ED8"
+  m4_18d: "#60A5FA"          # M4 (18d) lighter sibling of 21d
+  m4_single: "#B91C1C"       # Single-stream B=1 M4
+  m1: "#7C3AED"              # Offline M1
+  m2: "#059669"              # Offline M2
+  m3: "#D97706"              # Offline M3
+
+  # Classical adaptive baselines
+  pscdakf: "#CA8A04"
+  picdakf: "#E69F00"
+  scdakf: "#D97706"
+  icdakf: "#EA580C"
+  vbakf: "#475569"
+  vbrakf: "#64748B"
+  shakf: "#9333EA"
+  iakf: "#0891B2"
+
+  # Uncalibrated / dead-reckoning references
+  kf_mis: "#881337"
+  kf_mis_100x: "#BE123C"
+  ins_only: "#78716C"
+
+  # Non-algorithm structural & hardware accents
+  grid: "#E5E7EB"
+  band: "#CBD5E1"
+  chi2_band: "#CBD5E1"
+  outage_band: "#FEF08A"
+  cpu_bar: "#334155"
+  gpu_bar: "#0284C7"
+  d2_accent: "#334155"
+  d3_accent: "#B45309"
+
+styles:
+  truth:         {color: "#111827", ls: "-",              marker: "",  lw: 1.4}
+  oracle_ukf:    {color: "#0284C7", ls: "-.",             marker: "D", lw: 1.25}
+  oracle_iekf:   {color: "#0F766E", ls: "--",             marker: "^", lw: 1.3}
+  kf_ref:        {color: "#0F766E", ls: "--",             marker: "^", lw: 1.35}
+  m4:            {color: "#DC2626", ls: "-",              marker: "o", lw: 1.5}
+  m4_stabilized: {color: "#1D4ED8", ls: "-",              marker: "s", lw: 1.5}
+  m4_21d:        {color: "#1D4ED8", ls: "-",              marker: "s", lw: 1.5}
+  m4_18d:        {color: "#60A5FA", ls: "-.",             marker: "v", lw: 1.3}
+  m1:            {color: "#7C3AED", ls: ":",              marker: "p", lw: 1.3}
+  m2:            {color: "#059669", ls: "-",              marker: "P", lw: 1.3}
+  m3:            {color: "#D97706", ls: "--",             marker: "*", lw: 1.3}
+  pscdakf:       {color: "#CA8A04", ls: "-.",             marker: "<", lw: 1.2}
+  picdakf:       {color: "#E69F00", ls: ":",              marker: ">", lw: 1.25}
+  vbakf:         {color: "#475569", ls: ":",              marker: "X", lw: 1.2}
+  shakf:         {color: "#9333EA", ls: "-.",             marker: "h", lw: 1.2}
+  iakf:          {color: "#0891B2", ls: "--",             marker: "d", lw: 1.2}
+  kf_mis:        {color: "#881337", ls: "--",             marker: "x", lw: 1.2}
+  kf_mis_100x:   {color: "#BE123C", ls: ":",              marker: "+", lw: 1.2}
+  ins_only:      {color: "#78716C", ls: "-.",             marker: "d", lw: 1.2}
